@@ -5627,6 +5627,37 @@ dialog.wrapped-dialog[open] {
   text-align: center;
 }
 
+/* ==========================================================================
+   APP FOOTER & VERSION BADGE
+   ========================================================================== */
+.app-footer {
+  margin-top: 28px;
+  padding: 14px 8px 4px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.72rem;
+  color: var(--text-dim);
+}
+
+.app-footer strong {
+  color: var(--text-muted);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.sidebar-version-tag {
+  margin-top: 8px;
+  text-align: center;
+  font-size: 0.68rem;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+
 
 
 

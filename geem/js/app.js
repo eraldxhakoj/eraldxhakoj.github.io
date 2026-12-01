@@ -514,6 +514,7 @@ class GeemApp {
   }
 
   init() {
+    this.renderAppVersion();
     this.bindEvents();
     this.subscribeState();
     this.updateEconomicPrivacyUI();
@@ -535,6 +536,50 @@ class GeemApp {
     } else {
       this.showToast('Modalità Demo Locale attiva', 'info');
     }
+  }
+
+  getCacheBusterVersion() {
+    // 1. Legge ?v= direttamente dall'URL di questo modulo (es. js/app.js?v=50)
+    try {
+      const urlV = new URL(import.meta.url).searchParams.get('v');
+      if (urlV && /^\d+$/.test(urlV)) return parseInt(urlV, 10);
+    } catch (e) {}
+
+    // 2. Fallback: <meta name="app-version"> o <script src*="js/app.js?v=...">
+    if (typeof document !== 'undefined') {
+      const meta = document.querySelector('meta[name="app-version"]');
+      if (meta && /^\d+$/.test(meta.content)) return parseInt(meta.content, 10);
+      const script = document.querySelector('script[src*="js/app.js"]');
+      if (script && script.src) {
+        const m = script.src.match(/[?&]v=(\d+)/);
+        if (m) return parseInt(m[1], 10);
+      }
+    }
+    return 50;
+  }
+
+  formatAppVersion(vNum) {
+    const n = Math.max(0, parseInt(vNum, 10) || 0);
+    const major = Math.floor(n / 1000);
+    const minor = Math.floor((n % 1000) / 100);
+    const patch = n % 100;
+    if (major >= 1 && patch === 0) {
+      return `${major}.${minor}`;
+    }
+    return `${major}.${minor}.${patch}`;
+  }
+
+  renderAppVersion() {
+    const vNum = this.getCacheBusterVersion();
+    const formatted = this.formatAppVersion(vNum);
+
+    if (typeof document !== 'undefined') {
+      const footerEl = document.getElementById('app-version-display');
+      const sidebarEl = document.getElementById('sidebar-version-display');
+      if (footerEl) footerEl.textContent = formatted;
+      if (sidebarEl) sidebarEl.textContent = formatted;
+    }
+    return formatted;
   }
 
   initRouting() {
