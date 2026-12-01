@@ -503,6 +503,14 @@ class GeemApp {
     } catch (e) {
       console.warn('Errore lettura filtri report da localStorage:', e);
     }
+
+    // Stato Viewer "Spotify Wrapped"
+    this.wrappedState = {
+      slides: [],
+      index: 0,
+      autoplay: true,
+      timerId: null
+    };
   }
 
   init() {
@@ -6841,6 +6849,455 @@ class GeemApp {
     }, 120);
   }
 
+  // ==========================================================================
+  // SPOTIFY WRAPPED STORY VIEWER PER REPORT AZIENDALE
+  // ==========================================================================
+  buildWrappedSlides(rep) {
+    const f = this.reportFilters;
+    const s = rep.summary;
+    const company = (store && typeof store.getCompany === 'function') ? store.getCompany() : {};
+    const compName = escapeHTML(company.shortName || company.name || 'La Tua Impresa');
+    const title = (f.customTitle && f.customTitle.trim()) ? f.customTitle.trim() : `${rep.options.periodLabel} Wrapped`;
+    const periodSpan = rep.options.periodType === 'all'
+      ? 'Storico Completo'
+      : `${fmtDate(rep.options.startDate)} – ${fmtDate(rep.options.endDate)}`;
+
+    const fmtDeltaChip = (dPct, prevLabel, goodWhenDown = false) => {
+      if (dPct === null || dPct === undefined) return '';
+      const sign = dPct > 0 ? '+' : '';
+      const emoji = dPct === 0 ? '➖' : ((goodWhenDown ? dPct < 0 : dPct > 0) ? '🚀' : '📉');
+      return `<div class="wrapped-delta-chip">${emoji} ${sign}${dPct}% rispetto a ${escapeHTML(prevLabel || 'periodo prec.')}</div>`;
+    };
+
+    const slides = [];
+
+    // SLIDE 1: COVER
+    const excludedNote = rep.sitesMeta.excludedCount > 0
+      ? `<div style="font-size:0.78rem; color:rgba(255,255,255,0.75); margin-top:4px;">(${rep.sitesMeta.excludedCount} cantieri esclusi dai filtri attivi)</div>`
+      : '';
+    slides.push({
+      theme: 'wrapped-theme-aurora',
+      html: `
+        <span class="wrapped-kicker">${compName} · Riepilogo</span>
+        <h2 class="wrapped-headline">${escapeHTML(title)}</h2>
+        <p class="wrapped-lead">
+          Ecco la storia dei cantieri, delle ore lavorate, dei costi e dei risultati economici dal <strong>${escapeHTML(periodSpan)}</strong>.
+        </p>
+        <div class="wrapped-glass-card">
+          <div class="wrapped-rank-row">
+            <span>Cantieri analizzati</span>
+            <span class="wrapped-rank-val">${rep.sitesMeta.includedCount} su ${rep.sitesMeta.totalCount}</span>
+          </div>
+          <div class="wrapped-rank-row">
+            <span>Cantieri con movimenti</span>
+            <span class="wrapped-rank-val">${rep.sitesMeta.activeInPeriodCount}</span>
+          </div>
+          ${excludedNote}
+        </div>
+      `
+    });
+
+    // SLIDE 2: ORE & FORZA LAVORO
+    const eqDays = (s.totalHours / 8).toFixed(1).replace('.', ',');
+    slides.push({
+      theme: 'wrapped-theme-electric',
+      html: `
+        <span class="wrapped-kicker">Tempo & Squadra</span>
+        <h2 class="wrapped-headline">Le vostre ore sul campo</h2>
+        <div class="wrapped-hero-number">${s.totalHours}h</div>
+        ${fmtDeltaChip(s.deltas.hoursPct, rep.options.prevPeriodLabel, false)}
+        <p class="wrapped-lead">
+          Un impegno pari a circa <strong>${eqDays} giornate lavorative piene</strong> distribuite su <strong>${s.uniqueWorkDays}</strong> giorni attivi.
+        </p>
+        <div class="wrapped-glass-card">
+          <div class="wrapped-rank-row">
+            <span>Operai coinvolti</span>
+            <span class="wrapped-rank-val">${s.activeWorkersCount} risorse</span>
+          </div>
+          <div class="wrapped-rank-row">
+            <span>Media giornaliera cantiere</span>
+            <span class="wrapped-rank-val">${s.avgHoursPerWorkDay}h / giorno</span>
+          </div>
+          <div class="wrapped-rank-row">
+            <span>Costo manodopera totale</span>
+            <span class="wrapped-rank-val">${fmtMoney(s.totalLaborCost)}</span>
+          </div>
+        </div>
+      `
+    });
+
+    // SLIDE 3: TOP OPERAIO / PODIO RISORSE
+    const topWorkers = rep.workerRows.slice(0, 3);
+    if (topWorkers.length > 0) {
+      const mvp = topWorkers[0];
+      slides.push({
+        theme: 'wrapped-theme-solar',
+        html: `
+          <span class="wrapped-kicker">MVP della Squadra</span>
+          <h2 class="wrapped-headline">${escapeHTML(mvp.name)} ha guidato i lavori</h2>
+          <div class="wrapped-hero-number">${mvp.hours}h</div>
+          <p class="wrapped-lead">
+            <strong>${escapeHTML(mvp.role)}</strong> • ${mvp.shareOfHoursPct}% del monte ore totale su ${mvp.workDays} giorni (${fmtMoney(mvp.laborCost)}).
+          </p>
+          <div class="wrapped-glass-card">
+            ${topWorkers.map((w, idx) => `
+              <div class="wrapped-rank-row">
+                <div class="wrapped-rank-left">
+                  <span class="wrapped-rank-num">${idx + 1}</span>
+                  <span class="wrapped-rank-name">${escapeHTML(w.name)}</span>
+                </div>
+                <span class="wrapped-rank-val">${w.hours}h (${w.shareOfHoursPct}%)</span>
+              </div>
+            `).join('')}
+          </div>
+        `
+      });
+    }
+
+    // SLIDE 4: IL CANTIERE PROTAGONISTA
+    const topSites = [...rep.siteRows].sort((a, b) => b.totalPeriodCost - a.totalPeriodCost).slice(0, 3);
+    if (topSites.length > 0) {
+      const mainSite = topSites[0];
+      slides.push({
+        theme: 'wrapped-theme-gold',
+        html: `
+          <span class="wrapped-kicker">Cantiere Protagonista</span>
+          <h2 class="wrapped-headline">${escapeHTML(mainSite.name)}</h2>
+          <div class="wrapped-hero-number">${mainSite.shareOfPeriodCostsPct}%</div>
+          <p class="wrapped-lead">
+            Ha assorbito <strong>${fmtMoney(mainSite.totalPeriodCost)}</strong> di costi operativi (${mainSite.hours}h + ${fmtMoney(mainSite.expensesTotal)} spese) ed incassato <strong>${fmtMoney(mainSite.periodPaid)}</strong>.
+          </p>
+          <div class="wrapped-glass-card">
+            ${topSites.map((st, idx) => `
+              <div>
+                <div class="wrapped-rank-row">
+                  <div class="wrapped-rank-left">
+                    <span class="wrapped-rank-num">${idx + 1}</span>
+                    <span class="wrapped-rank-name">${escapeHTML(st.code ? `${st.code} · ${st.name}` : st.name)}</span>
+                  </div>
+                  <span class="wrapped-rank-val">${fmtMoney(st.totalPeriodCost)}</span>
+                </div>
+                <div class="wrapped-mini-bar-track">
+                  <div class="wrapped-mini-bar-fill" style="width:${Math.max(8, st.shareOfPeriodCostsPct)}%;"></div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        `
+      });
+    }
+
+    // SLIDE 5: SPESE & CATEGORIE
+    const topCats = rep.categoryRows.slice(0, 4);
+    slides.push({
+      theme: 'wrapped-theme-lime',
+      html: `
+        <span class="wrapped-kicker">Materiali & Costi Diretti</span>
+        <h2 class="wrapped-headline">${topCats[0] ? escapeHTML(topCats[0].category) : 'Struttura dei Costi'}</h2>
+        <div class="wrapped-hero-number">${fmtMoney(s.totalCosts)}</div>
+        ${fmtDeltaChip(s.deltas.costsPct, rep.options.prevPeriodLabel, true)}
+        <p class="wrapped-lead">
+          Composti al <strong>${s.laborSharePct}%</strong> da manodopera e al <strong>${s.expensesSharePct}%</strong> da spese e forniture (${s.expensesCount} documenti).
+        </p>
+        ${topCats.length > 0 ? `
+          <div class="wrapped-glass-card">
+            ${topCats.map(c => `
+              <div>
+                <div class="wrapped-rank-row">
+                  <span class="wrapped-rank-name">${escapeHTML(c.category)}</span>
+                  <span class="wrapped-rank-val">${fmtMoney(c.total)} (${c.sharePct}%)</span>
+                </div>
+                <div class="wrapped-mini-bar-track">
+                  <div class="wrapped-mini-bar-fill" style="width:${Math.max(6, c.sharePct)}%;"></div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
+      `
+    });
+
+    // SLIDE 6: CASSA & FLUSSO NETTO
+    const flowSign = s.netCashflow >= 0 ? '+' : '';
+    slides.push({
+      theme: 'wrapped-theme-aurora',
+      html: `
+        <span class="wrapped-kicker">Cassa & Risultato</span>
+        <h2 class="wrapped-headline">${s.netCashflow >= 0 ? 'Periodo in positivo' : 'Periodo ad alta esposizione'}</h2>
+        <div class="wrapped-hero-number">${flowSign}${fmtMoney(s.netCashflow)}</div>
+        ${fmtDeltaChip(s.deltas.netPct, rep.options.prevPeriodLabel, false)}
+        <p class="wrapped-lead">
+          Hai incassato <strong>${fmtMoney(s.totalPaid)}</strong> (${s.paymentsCount} acconti/saldi) a fronte di <strong>${fmtMoney(s.totalCosts)}</strong> di uscite operative.
+        </p>
+        <div class="wrapped-glass-card">
+          <div class="wrapped-rank-row">
+            <span>Entrate periodo</span>
+            <span class="wrapped-rank-val" style="color:#4ade80;">+${fmtMoney(s.totalPaid)}</span>
+          </div>
+          <div class="wrapped-rank-row">
+            <span>Costi periodo</span>
+            <span class="wrapped-rank-val" style="color:#fbbf24;">-${fmtMoney(s.totalCosts)}</span>
+          </div>
+          ${s.cashflowMarginPct !== null ? `
+            <div class="wrapped-rank-row">
+              <span>Marginalità di cassa</span>
+              <span class="wrapped-rank-val">${s.cashflowMarginPct}%</span>
+            </div>
+          ` : ''}
+        </div>
+      `
+    });
+
+    // SLIDE 7: CREDITI, PREVENTIVI & NOTE
+    const notesBlock = (f.executiveNotes && f.executiveNotes.trim())
+      ? `<div class="wrapped-glass-card" style="border-left:3px solid #38bdf8;"><div style="font-size:0.7rem; text-transform:uppercase; font-weight:800; opacity:0.75;">Note Direzionali</div><div style="font-size:0.84rem; line-height:1.4;">${escapeHTML(f.executiveNotes.trim())}</div></div>`
+      : '';
+    slides.push({
+      theme: 'wrapped-theme-electric',
+      html: `
+        <span class="wrapped-kicker">Orizzonte & Crediti</span>
+        <h2 class="wrapped-headline">In attesa d'incasso</h2>
+        <div class="wrapped-hero-number">${fmtMoney(s.portfolioBalanceDue)}</div>
+        <p class="wrapped-lead">
+          Crediti residui su <strong>${rep.sitesWithPendingBalance.length}</strong> cantieri aperti e <strong>${s.quotesIssuedCount}</strong> preventivi emessi (${fmtMoney(s.quotesIssuedValue)}).
+        </p>
+        ${notesBlock || (rep.insights[0] ? `
+          <div class="wrapped-glass-card">
+            <div style="font-size:0.84rem; line-height:1.45;">
+              💡 ${escapeHTML(rep.insights.slice(0, 2).join(' · '))}
+            </div>
+          </div>
+        ` : '')}
+      `
+    });
+
+    // SLIDE 8: POSTER FINALE RIASSUNTIVO
+    slides.push({
+      theme: 'wrapped-theme-poster',
+      html: `
+        <span class="wrapped-kicker">${compName} · Poster Finale</span>
+        <h2 class="wrapped-headline">${escapeHTML(rep.options.periodLabel)} in sintesi</h2>
+        <div class="wrapped-poster-grid">
+          <div class="wrapped-poster-stat">
+            <small>Ore Lavorate</small>
+            <strong>${s.totalHours}h</strong>
+          </div>
+          <div class="wrapped-poster-stat">
+            <small>Incassi Periodo</small>
+            <strong>${fmtMoney(s.totalPaid)}</strong>
+          </div>
+          <div class="wrapped-poster-stat">
+            <small>Costi Operativi</small>
+            <strong>${fmtMoney(s.totalCosts)}</strong>
+          </div>
+          <div class="wrapped-poster-stat">
+            <small>Flusso Netto</small>
+            <strong>${flowSign}${fmtMoney(s.netCashflow)}</strong>
+          </div>
+        </div>
+        ${topSites[0] ? `
+          <div class="wrapped-glass-card">
+            <div class="wrapped-rank-row">
+              <span>Cantiere #1</span>
+              <span class="wrapped-rank-val">${escapeHTML(topSites[0].name)}</span>
+            </div>
+            ${topWorkers[0] ? `
+              <div class="wrapped-rank-row">
+                <span>Risorsa #1</span>
+                <span class="wrapped-rank-val">${escapeHTML(topWorkers[0].name)} (${topWorkers[0].hours}h)</span>
+              </div>
+            ` : ''}
+          </div>
+        ` : ''}
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:4px;">
+          <button type="button" class="btn btn-secondary btn-sm" style="flex:1;" onclick="app.goToWrappedSlide(0)">
+            ↺ Rivedi
+          </button>
+          <button type="button" class="btn btn-primary btn-sm" style="flex:1; background:#ffffff; color:#0f172a;" onclick="app.closeReportWrapped(); app.printReport();">
+            Esporta PDF
+          </button>
+        </div>
+      `
+    });
+
+    return slides;
+  }
+
+  openReportWrapped() {
+    const rep = this.getComputedReport();
+    if (!rep) return;
+
+    const dialog = document.getElementById('report-wrapped-dialog');
+    if (!dialog) return;
+
+    this.wrappedState.slides = this.buildWrappedSlides(rep);
+    this.wrappedState.index = 0;
+
+    // Rispetta preferenza reduced-motion partendo statico se utente preferisce riduzione movimento
+    const prefersReduced = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.wrappedState.autoplay = !prefersReduced;
+
+    if (typeof dialog.showModal === 'function') {
+      if (!dialog.open) dialog.showModal();
+    } else {
+      dialog.setAttribute('open', 'open');
+    }
+
+    this.renderWrappedSlide();
+    this.restartWrappedTimer();
+  }
+
+  closeReportWrapped() {
+    this.stopWrappedTimer();
+    const dialog = document.getElementById('report-wrapped-dialog');
+    if (dialog) {
+      if (typeof dialog.close === 'function' && dialog.open) {
+        dialog.close();
+      } else {
+        dialog.removeAttribute('open');
+      }
+    }
+  }
+
+  stopWrappedTimer() {
+    if (this.wrappedState.timerId) {
+      clearTimeout(this.wrappedState.timerId);
+      this.wrappedState.timerId = null;
+    }
+  }
+
+  restartWrappedTimer() {
+    this.stopWrappedTimer();
+    const { autoplay, index, slides } = this.wrappedState;
+    if (!autoplay || !slides || index >= slides.length - 1) return;
+
+    this.wrappedState.timerId = setTimeout(() => {
+      if (this.wrappedState.index < this.wrappedState.slides.length - 1) {
+        this.nextWrappedSlide();
+      } else {
+        this.wrappedState.autoplay = false;
+        this.updateWrappedAutoplayUI();
+      }
+    }, 6500);
+  }
+
+  updateWrappedAutoplayUI() {
+    const btn = document.getElementById('wrapped-autoplay-btn');
+    const lbl = document.getElementById('wrapped-autoplay-label');
+    const icon = document.getElementById('wrapped-autoplay-icon');
+    const isPlaying = Boolean(this.wrappedState.autoplay);
+
+    if (lbl) lbl.textContent = isPlaying ? 'Pausa' : 'Play';
+    if (btn) btn.setAttribute('aria-label', isPlaying ? 'Metti in pausa avanzamento automatico' : 'Avvia avanzamento automatico');
+    if (icon) {
+      icon.innerHTML = isPlaying
+        ? '<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>'
+        : '<polygon points="5 3 19 12 5 21 5 3"/>';
+    }
+  }
+
+  toggleWrappedAutoplay() {
+    this.wrappedState.autoplay = !this.wrappedState.autoplay;
+    this.updateWrappedAutoplayUI();
+
+    const activeSeg = document.querySelector('.wrapped-progress-seg.active');
+    if (activeSeg) {
+      activeSeg.classList.toggle('playing', this.wrappedState.autoplay);
+      activeSeg.classList.toggle('paused', !this.wrappedState.autoplay);
+    }
+
+    if (this.wrappedState.autoplay) {
+      this.restartWrappedTimer();
+    } else {
+      this.stopWrappedTimer();
+    }
+  }
+
+  renderWrappedSlide() {
+    const { slides, index, autoplay } = this.wrappedState;
+    if (!slides || slides.length === 0) return;
+
+    const current = slides[index];
+    const shell = document.getElementById('wrapped-shell');
+    const track = document.getElementById('wrapped-progress-track');
+    const content = document.getElementById('wrapped-slide-content');
+    const counter = document.getElementById('wrapped-slide-counter');
+    const prevBtn = document.getElementById('wrapped-prev-btn');
+    const nextBtn = document.getElementById('wrapped-next-btn');
+
+    if (shell) {
+      shell.className = `wrapped-shell ${current.theme || 'wrapped-theme-aurora'}`;
+    }
+
+    if (counter) {
+      counter.textContent = `${index + 1} / ${slides.length}`;
+    }
+
+    if (track) {
+      track.innerHTML = slides.map((_, i) => {
+        let cls = 'wrapped-progress-seg';
+        if (i < index) cls += ' done';
+        else if (i === index) cls += ` active ${autoplay ? 'playing' : 'paused'}`;
+        return `<button type="button" class="${cls}" role="tab" aria-selected="${i === index}" aria-label="Vai alla scheda ${i + 1}" onclick="app.goToWrappedSlide(${i})"><div class="wrapped-progress-fill"></div></button>`;
+      }).join('');
+    }
+
+    if (content) {
+      content.classList.remove('wrapped-slide-animate');
+      void content.offsetWidth;
+      content.innerHTML = current.html;
+      content.classList.add('wrapped-slide-animate');
+    }
+
+    if (prevBtn) prevBtn.disabled = index === 0;
+    if (nextBtn) {
+      nextBtn.textContent = index === slides.length - 1 ? 'Chiudi' : 'Avanti';
+    }
+
+    this.updateWrappedAutoplayUI();
+  }
+
+  goToWrappedSlide(idx) {
+    const total = this.wrappedState.slides.length;
+    if (idx < 0 || idx >= total) return;
+    this.wrappedState.index = idx;
+    this.renderWrappedSlide();
+    this.restartWrappedTimer();
+  }
+
+  nextWrappedSlide() {
+    if (this.wrappedState.index < this.wrappedState.slides.length - 1) {
+      this.wrappedState.index += 1;
+      this.renderWrappedSlide();
+      this.restartWrappedTimer();
+    } else {
+      this.closeReportWrapped();
+    }
+  }
+
+  prevWrappedSlide() {
+    if (this.wrappedState.index > 0) {
+      this.wrappedState.index -= 1;
+      this.renderWrappedSlide();
+      this.restartWrappedTimer();
+    }
+  }
+
+  handleWrappedStageClick(e) {
+    if (e.target && e.target.closest && e.target.closest('button, a, input, select')) {
+      return;
+    }
+    const stage = document.getElementById('wrapped-stage');
+    if (!stage) return;
+    const rect = stage.getBoundingClientRect();
+    const relX = (e.clientX - rect.left) / (rect.width || 1);
+    if (relX < 0.3) {
+      this.prevWrappedSlide();
+    } else {
+      this.nextWrappedSlide();
+    }
+  }
+
   // --- MODAL CANTIERI ---
   openSiteModal(id = null) {
     this.editingSiteId = id;
@@ -7430,6 +7887,42 @@ class GeemApp {
 
     const syncBadge = document.getElementById('sync-badge');
     if (syncBadge) syncBadge.addEventListener('click', () => this.openAuthModal());
+
+    const wrappedDialog = document.getElementById('report-wrapped-dialog');
+    if (wrappedDialog) {
+      wrappedDialog.addEventListener('close', () => this.stopWrappedTimer());
+      wrappedDialog.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          this.nextWrappedSlide();
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          this.prevWrappedSlide();
+        } else if (e.key === ' ' && e.target.tagName !== 'BUTTON') {
+          e.preventDefault();
+          this.toggleWrappedAutoplay();
+        }
+      });
+    }
+
+    const wrappedStage = document.getElementById('wrapped-stage');
+    if (wrappedStage) {
+      let touchStartX = 0;
+      wrappedStage.addEventListener('touchstart', (e) => {
+        if (e.changedTouches && e.changedTouches[0]) {
+          touchStartX = e.changedTouches[0].screenX;
+        }
+      }, { passive: true });
+      wrappedStage.addEventListener('touchend', (e) => {
+        if (e.changedTouches && e.changedTouches[0]) {
+          const dx = e.changedTouches[0].screenX - touchStartX;
+          if (Math.abs(dx) > 45) {
+            if (dx < 0) this.nextWrappedSlide();
+            else this.prevWrappedSlide();
+          }
+        }
+      }, { passive: true });
+    }
 
     // Disattiva il doppio tap rapido per zoomare su iOS Safari e Android Chrome
     let lastTouchEnd = 0;

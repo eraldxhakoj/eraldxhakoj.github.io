@@ -21,7 +21,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="assets/logo.png?v=7">
   <link rel="icon" type="image/png" href="assets/logo.png?v=7">
 
-  <link rel="stylesheet" href="css/styles.css?v=40">
+  <link rel="stylesheet" href="css/styles.css?v=41">
 </head>
 <body>
 
@@ -1370,6 +1370,10 @@
           </div>
         </div>
         <div class="toolbar-actions">
+          <button type="button" class="btn btn-wrapped" onclick="app.openReportWrapped()" title="Visualizza il report come presentazione interattiva Spotify Wrapped">
+            <svg viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+            Wrapped
+          </button>
           <button type="button" class="btn btn-secondary" onclick="app.previewReport()" title="Anteprima impaginata formato A4">
             <svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
             Anteprima A4
@@ -2256,6 +2260,50 @@
     </div>
   </div>
 
+  <!-- NATIVE DIALOG: SPOTIFY WRAPPED REPORT STORY VIEWER -->
+  <dialog id="report-wrapped-dialog" class="wrapped-dialog" aria-labelledby="wrapped-dialog-heading">
+    <div class="wrapped-shell" id="wrapped-shell">
+      <!-- Top Story Progress Bars -->
+      <div id="wrapped-progress-track" class="wrapped-progress-track" role="tablist" aria-label="Avanzamento schede"></div>
+
+      <!-- Top Story Chrome -->
+      <div class="wrapped-topbar">
+        <div class="wrapped-brand-pill">
+          <span class="wrapped-brand-dot"></span>
+          <h1 id="wrapped-dialog-heading" class="wrapped-topbar-title">Report Wrapped</h1>
+          <span id="wrapped-slide-counter" class="wrapped-counter">1 / 8</span>
+        </div>
+        <div class="wrapped-topbar-actions">
+          <button type="button" id="wrapped-autoplay-btn" class="wrapped-ctrl-btn" onclick="app.toggleWrappedAutoplay()" aria-label="Metti in pausa avanzamento automatico">
+            <svg id="wrapped-autoplay-icon" viewBox="0 0 24 24" width="16" height="16"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+            <span id="wrapped-autoplay-label">Pausa</span>
+          </button>
+          <button type="button" class="wrapped-ctrl-btn wrapped-close-btn" onclick="app.closeReportWrapped()" aria-label="Chiudi presentazione Wrapped">
+            <svg viewBox="0 0 24 24" width="18" height="18"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Interactive Slide Stage -->
+      <div id="wrapped-stage" class="wrapped-stage" onclick="app.handleWrappedStageClick(event)">
+        <div id="wrapped-slide-content" class="wrapped-slide-content"></div>
+      </div>
+
+      <!-- Bottom Navigation Controls -->
+      <div class="wrapped-bottom-nav">
+        <button type="button" id="wrapped-prev-btn" class="wrapped-nav-btn" onclick="app.prevWrappedSlide()" aria-label="Scheda precedente">
+          <svg viewBox="0 0 24 24" width="16" height="16"><polyline points="15 18 9 12 15 6"/></svg>
+          Indietro
+        </button>
+        <div id="wrapped-nav-hint" class="wrapped-nav-hint">Tocca o usa le frecce &larr; &rarr;</div>
+        <button type="button" id="wrapped-next-btn" class="wrapped-nav-btn wrapped-nav-btn-primary" onclick="app.nextWrappedSlide()" aria-label="Scheda successiva">
+          Avanti
+          <svg viewBox="0 0 24 24" width="16" height="16"><polyline points="9 18 15 12 9 6"/></svg>
+        </button>
+      </div>
+    </div>
+  </dialog>
+
   <!-- ========================================================================
        SIDEBAR DRAWER (Destra)
        ======================================================================== -->
@@ -2347,6 +2395,6 @@
   <div id="toast-container" class="toast-container"></div>
 
   <!-- Core App Scripts (ES Modules) -->
-  <script type="module" src="js/app.js?v=46"></script>
+  <script type="module" src="js/app.js?v=47"></script>
 </body>
 </html>
