@@ -2308,7 +2308,7 @@ body {
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(0, 0, 0, 0.84);
+  background: rgba(0, 0, 0, 0.72);
   z-index: 1040;
   opacity: 0;
   pointer-events: none;
@@ -2330,7 +2330,7 @@ body {
   bottom: 0;
   width: 290px;
   max-width: 85vw;
-  background: var(--bg-surface);
+  background: rgba(18, 24, 38, 0.89);
   border-left: 1px solid var(--border-subtle);
   border-right: none;
   box-shadow: -8px 0 32px rgba(0, 0, 0, 0.55);
