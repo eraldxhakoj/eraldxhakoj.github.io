@@ -6870,6 +6870,15 @@ class GeemApp {
     };
 
     const slides = [];
+    const wrapSplit = (mainHtml, sideHtml) => {
+      if (!sideHtml) return `<div class="wrapped-split-main">${mainHtml}</div>`;
+      return `
+        <div class="wrapped-split">
+          <div class="wrapped-split-main">${mainHtml}</div>
+          <div class="wrapped-split-side">${sideHtml}</div>
+        </div>
+      `;
+    };
 
     // SLIDE 1: COVER
     const excludedNote = rep.sitesMeta.excludedCount > 0
@@ -6877,53 +6886,61 @@ class GeemApp {
       : '';
     slides.push({
       theme: 'wrapped-theme-aurora',
-      html: `
-        <span class="wrapped-kicker">${compName} · Riepilogo</span>
-        <h2 class="wrapped-headline">${escapeHTML(title)}</h2>
-        <p class="wrapped-lead">
-          Ecco la storia dei cantieri, delle ore lavorate, dei costi e dei risultati economici dal <strong>${escapeHTML(periodSpan)}</strong>.
-        </p>
-        <div class="wrapped-glass-card">
-          <div class="wrapped-rank-row">
-            <span>Cantieri analizzati</span>
-            <span class="wrapped-rank-val">${rep.sitesMeta.includedCount} su ${rep.sitesMeta.totalCount}</span>
+      html: wrapSplit(
+        `
+          <span class="wrapped-kicker">${compName} · Riepilogo</span>
+          <h2 class="wrapped-headline">${escapeHTML(title)}</h2>
+          <p class="wrapped-lead">
+            Ecco la storia dei cantieri, delle ore lavorate, dei costi e dei risultati economici dal <strong>${escapeHTML(periodSpan)}</strong>.
+          </p>
+        `,
+        `
+          <div class="wrapped-glass-card">
+            <div class="wrapped-rank-row">
+              <span>Cantieri analizzati</span>
+              <span class="wrapped-rank-val">${rep.sitesMeta.includedCount} su ${rep.sitesMeta.totalCount}</span>
+            </div>
+            <div class="wrapped-rank-row">
+              <span>Cantieri con movimenti</span>
+              <span class="wrapped-rank-val">${rep.sitesMeta.activeInPeriodCount}</span>
+            </div>
+            ${excludedNote}
           </div>
-          <div class="wrapped-rank-row">
-            <span>Cantieri con movimenti</span>
-            <span class="wrapped-rank-val">${rep.sitesMeta.activeInPeriodCount}</span>
-          </div>
-          ${excludedNote}
-        </div>
-      `
+        `
+      )
     });
 
     // SLIDE 2: ORE & FORZA LAVORO
     const eqDays = (s.totalHours / 8).toFixed(1).replace('.', ',');
     slides.push({
       theme: 'wrapped-theme-electric',
-      html: `
-        <span class="wrapped-kicker">Tempo & Squadra</span>
-        <h2 class="wrapped-headline">Le vostre ore sul campo</h2>
-        <div class="wrapped-hero-number">${s.totalHours}h</div>
-        ${fmtDeltaChip(s.deltas.hoursPct, rep.options.prevPeriodLabel, false)}
-        <p class="wrapped-lead">
-          Un impegno pari a circa <strong>${eqDays} giornate lavorative piene</strong> distribuite su <strong>${s.uniqueWorkDays}</strong> giorni attivi.
-        </p>
-        <div class="wrapped-glass-card">
-          <div class="wrapped-rank-row">
-            <span>Operai coinvolti</span>
-            <span class="wrapped-rank-val">${s.activeWorkersCount} risorse</span>
+      html: wrapSplit(
+        `
+          <span class="wrapped-kicker">Tempo & Squadra</span>
+          <h2 class="wrapped-headline">Le vostre ore sul campo</h2>
+          <div class="wrapped-hero-number">${s.totalHours}h</div>
+          ${fmtDeltaChip(s.deltas.hoursPct, rep.options.prevPeriodLabel, false)}
+          <p class="wrapped-lead">
+            Un impegno pari a circa <strong>${eqDays} giornate lavorative piene</strong> distribuite su <strong>${s.uniqueWorkDays}</strong> giorni attivi.
+          </p>
+        `,
+        `
+          <div class="wrapped-glass-card">
+            <div class="wrapped-rank-row">
+              <span>Operai coinvolti</span>
+              <span class="wrapped-rank-val">${s.activeWorkersCount} risorse</span>
+            </div>
+            <div class="wrapped-rank-row">
+              <span>Media giornaliera cantiere</span>
+              <span class="wrapped-rank-val">${s.avgHoursPerWorkDay}h / giorno</span>
+            </div>
+            <div class="wrapped-rank-row">
+              <span>Costo manodopera totale</span>
+              <span class="wrapped-rank-val">${fmtMoney(s.totalLaborCost)}</span>
+            </div>
           </div>
-          <div class="wrapped-rank-row">
-            <span>Media giornaliera cantiere</span>
-            <span class="wrapped-rank-val">${s.avgHoursPerWorkDay}h / giorno</span>
-          </div>
-          <div class="wrapped-rank-row">
-            <span>Costo manodopera totale</span>
-            <span class="wrapped-rank-val">${fmtMoney(s.totalLaborCost)}</span>
-          </div>
-        </div>
-      `
+        `
+      )
     });
 
     // SLIDE 3: TOP OPERAIO / PODIO RISORSE
@@ -6932,25 +6949,29 @@ class GeemApp {
       const mvp = topWorkers[0];
       slides.push({
         theme: 'wrapped-theme-solar',
-        html: `
-          <span class="wrapped-kicker">MVP della Squadra</span>
-          <h2 class="wrapped-headline">${escapeHTML(mvp.name)} ha guidato i lavori</h2>
-          <div class="wrapped-hero-number">${mvp.hours}h</div>
-          <p class="wrapped-lead">
-            <strong>${escapeHTML(mvp.role)}</strong> • ${mvp.shareOfHoursPct}% del monte ore totale su ${mvp.workDays} giorni (${fmtMoney(mvp.laborCost)}).
-          </p>
-          <div class="wrapped-glass-card">
-            ${topWorkers.map((w, idx) => `
-              <div class="wrapped-rank-row">
-                <div class="wrapped-rank-left">
-                  <span class="wrapped-rank-num">${idx + 1}</span>
-                  <span class="wrapped-rank-name">${escapeHTML(w.name)}</span>
+        html: wrapSplit(
+          `
+            <span class="wrapped-kicker">MVP della Squadra</span>
+            <h2 class="wrapped-headline">${escapeHTML(mvp.name)} ha guidato i lavori</h2>
+            <div class="wrapped-hero-number">${mvp.hours}h</div>
+            <p class="wrapped-lead">
+              <strong>${escapeHTML(mvp.role)}</strong> • ${mvp.shareOfHoursPct}% del monte ore totale su ${mvp.workDays} giorni (${fmtMoney(mvp.laborCost)}).
+            </p>
+          `,
+          `
+            <div class="wrapped-glass-card">
+              ${topWorkers.map((w, idx) => `
+                <div class="wrapped-rank-row">
+                  <div class="wrapped-rank-left">
+                    <span class="wrapped-rank-num">${idx + 1}</span>
+                    <span class="wrapped-rank-name">${escapeHTML(w.name)}</span>
+                  </div>
+                  <span class="wrapped-rank-val">${w.hours}h (${w.shareOfHoursPct}%)</span>
                 </div>
-                <span class="wrapped-rank-val">${w.hours}h (${w.shareOfHoursPct}%)</span>
-              </div>
-            `).join('')}
-          </div>
-        `
+              `).join('')}
+            </div>
+          `
+        )
       });
     }
 
@@ -6960,30 +6981,34 @@ class GeemApp {
       const mainSite = topSites[0];
       slides.push({
         theme: 'wrapped-theme-gold',
-        html: `
-          <span class="wrapped-kicker">Cantiere Protagonista</span>
-          <h2 class="wrapped-headline">${escapeHTML(mainSite.name)}</h2>
-          <div class="wrapped-hero-number">${mainSite.shareOfPeriodCostsPct}%</div>
-          <p class="wrapped-lead">
-            Ha assorbito <strong>${fmtMoney(mainSite.totalPeriodCost)}</strong> di costi operativi (${mainSite.hours}h + ${fmtMoney(mainSite.expensesTotal)} spese) ed incassato <strong>${fmtMoney(mainSite.periodPaid)}</strong>.
-          </p>
-          <div class="wrapped-glass-card">
-            ${topSites.map((st, idx) => `
-              <div>
-                <div class="wrapped-rank-row">
-                  <div class="wrapped-rank-left">
-                    <span class="wrapped-rank-num">${idx + 1}</span>
-                    <span class="wrapped-rank-name">${escapeHTML(st.code ? `${st.code} · ${st.name}` : st.name)}</span>
+        html: wrapSplit(
+          `
+            <span class="wrapped-kicker">Cantiere Protagonista</span>
+            <h2 class="wrapped-headline">${escapeHTML(mainSite.name)}</h2>
+            <div class="wrapped-hero-number">${mainSite.shareOfPeriodCostsPct}%</div>
+            <p class="wrapped-lead">
+              Ha assorbito <strong>${fmtMoney(mainSite.totalPeriodCost)}</strong> di costi operativi (${mainSite.hours}h + ${fmtMoney(mainSite.expensesTotal)} spese) ed incassato <strong>${fmtMoney(mainSite.periodPaid)}</strong>.
+            </p>
+          `,
+          `
+            <div class="wrapped-glass-card">
+              ${topSites.map((st, idx) => `
+                <div>
+                  <div class="wrapped-rank-row">
+                    <div class="wrapped-rank-left">
+                      <span class="wrapped-rank-num">${idx + 1}</span>
+                      <span class="wrapped-rank-name">${escapeHTML(st.code ? `${st.code} · ${st.name}` : st.name)}</span>
+                    </div>
+                    <span class="wrapped-rank-val">${fmtMoney(st.totalPeriodCost)}</span>
                   </div>
-                  <span class="wrapped-rank-val">${fmtMoney(st.totalPeriodCost)}</span>
+                  <div class="wrapped-mini-bar-track">
+                    <div class="wrapped-mini-bar-fill" style="width:${Math.max(8, st.shareOfPeriodCostsPct)}%;"></div>
+                  </div>
                 </div>
-                <div class="wrapped-mini-bar-track">
-                  <div class="wrapped-mini-bar-fill" style="width:${Math.max(8, st.shareOfPeriodCostsPct)}%;"></div>
-                </div>
-              </div>
-            `).join('')}
-          </div>
-        `
+              `).join('')}
+            </div>
+          `
+        )
       });
     }
 
@@ -6991,15 +7016,17 @@ class GeemApp {
     const topCats = rep.categoryRows.slice(0, 4);
     slides.push({
       theme: 'wrapped-theme-lime',
-      html: `
-        <span class="wrapped-kicker">Materiali & Costi Diretti</span>
-        <h2 class="wrapped-headline">${topCats[0] ? escapeHTML(topCats[0].category) : 'Struttura dei Costi'}</h2>
-        <div class="wrapped-hero-number">${fmtMoney(s.totalCosts)}</div>
-        ${fmtDeltaChip(s.deltas.costsPct, rep.options.prevPeriodLabel, true)}
-        <p class="wrapped-lead">
-          Composti al <strong>${s.laborSharePct}%</strong> da manodopera e al <strong>${s.expensesSharePct}%</strong> da spese e forniture (${s.expensesCount} documenti).
-        </p>
-        ${topCats.length > 0 ? `
+      html: wrapSplit(
+        `
+          <span class="wrapped-kicker">Materiali & Costi Diretti</span>
+          <h2 class="wrapped-headline">${topCats[0] ? escapeHTML(topCats[0].category) : 'Struttura dei Costi'}</h2>
+          <div class="wrapped-hero-number">${fmtMoney(s.totalCosts)}</div>
+          ${fmtDeltaChip(s.deltas.costsPct, rep.options.prevPeriodLabel, true)}
+          <p class="wrapped-lead">
+            Composti al <strong>${s.laborSharePct}%</strong> da manodopera e al <strong>${s.expensesSharePct}%</strong> da spese e forniture (${s.expensesCount} documenti).
+          </p>
+        `,
+        topCats.length > 0 ? `
           <div class="wrapped-glass-card">
             ${topCats.map(c => `
               <div>
@@ -7013,62 +7040,69 @@ class GeemApp {
               </div>
             `).join('')}
           </div>
-        ` : ''}
-      `
+        ` : ''
+      )
     });
 
     // SLIDE 6: CASSA & FLUSSO NETTO
     const flowSign = s.netCashflow >= 0 ? '+' : '';
     slides.push({
       theme: 'wrapped-theme-aurora',
-      html: `
-        <span class="wrapped-kicker">Cassa & Risultato</span>
-        <h2 class="wrapped-headline">${s.netCashflow >= 0 ? 'Periodo in positivo' : 'Periodo ad alta esposizione'}</h2>
-        <div class="wrapped-hero-number">${flowSign}${fmtMoney(s.netCashflow)}</div>
-        ${fmtDeltaChip(s.deltas.netPct, rep.options.prevPeriodLabel, false)}
-        <p class="wrapped-lead">
-          Hai incassato <strong>${fmtMoney(s.totalPaid)}</strong> (${s.paymentsCount} acconti/saldi) a fronte di <strong>${fmtMoney(s.totalCosts)}</strong> di uscite operative.
-        </p>
-        <div class="wrapped-glass-card">
-          <div class="wrapped-rank-row">
-            <span>Entrate periodo</span>
-            <span class="wrapped-rank-val" style="color:#4ade80;">+${fmtMoney(s.totalPaid)}</span>
-          </div>
-          <div class="wrapped-rank-row">
-            <span>Costi periodo</span>
-            <span class="wrapped-rank-val" style="color:#fbbf24;">-${fmtMoney(s.totalCosts)}</span>
-          </div>
-          ${s.cashflowMarginPct !== null ? `
+      html: wrapSplit(
+        `
+          <span class="wrapped-kicker">Cassa & Risultato</span>
+          <h2 class="wrapped-headline">${s.netCashflow >= 0 ? 'Periodo in positivo' : 'Periodo ad alta esposizione'}</h2>
+          <div class="wrapped-hero-number">${flowSign}${fmtMoney(s.netCashflow)}</div>
+          ${fmtDeltaChip(s.deltas.netPct, rep.options.prevPeriodLabel, false)}
+          <p class="wrapped-lead">
+            Hai incassato <strong>${fmtMoney(s.totalPaid)}</strong> (${s.paymentsCount} acconti/saldi) a fronte di <strong>${fmtMoney(s.totalCosts)}</strong> di uscite operative.
+          </p>
+        `,
+        `
+          <div class="wrapped-glass-card">
             <div class="wrapped-rank-row">
-              <span>Marginalità di cassa</span>
-              <span class="wrapped-rank-val">${s.cashflowMarginPct}%</span>
+              <span>Entrate periodo</span>
+              <span class="wrapped-rank-val" style="color:#4ade80;">+${fmtMoney(s.totalPaid)}</span>
             </div>
-          ` : ''}
-        </div>
-      `
+            <div class="wrapped-rank-row">
+              <span>Costi periodo</span>
+              <span class="wrapped-rank-val" style="color:#fbbf24;">-${fmtMoney(s.totalCosts)}</span>
+            </div>
+            ${s.cashflowMarginPct !== null ? `
+              <div class="wrapped-rank-row">
+                <span>Marginalità di cassa</span>
+                <span class="wrapped-rank-val">${s.cashflowMarginPct}%</span>
+              </div>
+            ` : ''}
+          </div>
+        `
+      )
     });
 
     // SLIDE 7: CREDITI, PREVENTIVI & NOTE
     const notesBlock = (f.executiveNotes && f.executiveNotes.trim())
-      ? `<div class="wrapped-glass-card" style="border-left:3px solid #38bdf8;"><div style="font-size:0.7rem; text-transform:uppercase; font-weight:800; opacity:0.75;">Note Direzionali</div><div style="font-size:0.84rem; line-height:1.4;">${escapeHTML(f.executiveNotes.trim())}</div></div>`
+      ? `<div class="wrapped-glass-card" style="border-left:3px solid #38bdf8;"><div style="font-size:0.7rem; text-transform:uppercase; font-weight:800; opacity:0.75;">Note Direzionali</div><div style="font-size:0.86rem; line-height:1.45;">${escapeHTML(f.executiveNotes.trim())}</div></div>`
       : '';
+    const slide7Side = notesBlock || (rep.insights[0] ? `
+      <div class="wrapped-glass-card">
+        <div style="font-size:0.88rem; line-height:1.5;">
+          💡 ${escapeHTML(rep.insights.slice(0, 2).join(' · '))}
+        </div>
+      </div>
+    ` : '');
     slides.push({
       theme: 'wrapped-theme-electric',
-      html: `
-        <span class="wrapped-kicker">Orizzonte & Crediti</span>
-        <h2 class="wrapped-headline">In attesa d'incasso</h2>
-        <div class="wrapped-hero-number">${fmtMoney(s.portfolioBalanceDue)}</div>
-        <p class="wrapped-lead">
-          Crediti residui su <strong>${rep.sitesWithPendingBalance.length}</strong> cantieri aperti e <strong>${s.quotesIssuedCount}</strong> preventivi emessi (${fmtMoney(s.quotesIssuedValue)}).
-        </p>
-        ${notesBlock || (rep.insights[0] ? `
-          <div class="wrapped-glass-card">
-            <div style="font-size:0.84rem; line-height:1.45;">
-              💡 ${escapeHTML(rep.insights.slice(0, 2).join(' · '))}
-            </div>
-          </div>
-        ` : '')}
-      `
+      html: wrapSplit(
+        `
+          <span class="wrapped-kicker">Orizzonte & Crediti</span>
+          <h2 class="wrapped-headline">In attesa d'incasso</h2>
+          <div class="wrapped-hero-number">${fmtMoney(s.portfolioBalanceDue)}</div>
+          <p class="wrapped-lead">
+            Crediti residui su <strong>${rep.sitesWithPendingBalance.length}</strong> cantieri aperti e <strong>${s.quotesIssuedCount}</strong> preventivi emessi (${fmtMoney(s.quotesIssuedValue)}).
+          </p>
+        `,
+        slide7Side
+      )
     });
 
     // SLIDE 8: POSTER FINALE RIASSUNTIVO
