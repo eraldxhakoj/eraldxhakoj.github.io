@@ -675,7 +675,6 @@ class GeemApp {
     const backdrop = document.getElementById('sidebar-backdrop');
     if (sidebar) sidebar.classList.add('open');
     if (backdrop) backdrop.classList.add('active');
-    document.body.style.overflow = 'hidden';
   }
 
   closeSidebar() {
@@ -683,7 +682,6 @@ class GeemApp {
     const backdrop = document.getElementById('sidebar-backdrop');
     if (sidebar) sidebar.classList.remove('open');
     if (backdrop) backdrop.classList.remove('active');
-    document.body.style.overflow = '';
   }
 
   toggleSidebar() {
