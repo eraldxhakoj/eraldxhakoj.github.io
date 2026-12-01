@@ -4197,10 +4197,14 @@ body {
   background: var(--bg-card);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
-  padding: 16px;
+  padding: 14px;
   display: flex;
   flex-direction: column;
   gap: 14px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 .reports-config-section {
@@ -4250,6 +4254,15 @@ body {
   background: rgba(56, 189, 248, 0.12);
   color: #e0f2fe;
   max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.report-site-toggle-pill .rep-site-pill-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
 }
 
 .report-site-toggle-pill:hover {
@@ -4310,6 +4323,10 @@ body {
   display: flex;
   flex-direction: column;
   gap: 18px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 .report-hero-banner {
@@ -4374,8 +4391,22 @@ body {
 /* KPI Grid 6 Card */
 .report-kpi-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  grid-template-columns: 1fr;
   gap: 12px;
+  width: 100%;
+  min-width: 0;
+}
+
+@media (min-width: 560px) {
+  .report-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 880px) {
+  .report-kpi-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 .report-kpi-card {
@@ -4443,13 +4474,15 @@ body {
 /* Charts & Visual Analytics */
 .report-charts-grid {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
+  width: 100%;
+  min-width: 0;
 }
 
 @media (min-width: 880px) {
   .report-charts-grid {
-    grid-template-columns: 1.2fr 1fr;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
   }
 }
 
@@ -4461,7 +4494,9 @@ body {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  min-inline-size: 0;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .report-panel-header {
@@ -4492,11 +4527,13 @@ body {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   min-height: 170px;
   padding-top: 18px;
   border-bottom: 1px solid var(--border-subtle);
   padding-bottom: 8px;
+  overflow-x: auto;
+  max-width: 100%;
 }
 
 .report-bar-col {
@@ -4631,11 +4668,14 @@ body {
 /* Responsive Semantic Tables (Following Modern Web Guidance responsive-table) */
 .report-table-wrapper {
   overflow: auto;
-  max-inline-size: 100%;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   container-type: inline-size;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   background: rgba(15, 23, 42, 0.35);
+  box-sizing: border-box;
 }
 
 .report-data-table {
