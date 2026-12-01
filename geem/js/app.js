@@ -6180,6 +6180,15 @@ class GeemApp {
       `;
     }
 
+    const sortableTh = (tableId, label, type = 'text', isNum = false) => `
+      <th scope="col" class="${isNum ? 'num' : ''}" data-type="${type}">
+        <button type="button" class="rep-sort-btn" commandfor="${tableId}" command="--sort" aria-description="Ordinabile">
+          <span>${label}</span>
+          <span class="rep-sort-icon" aria-hidden="true"></span>
+        </button>
+      </th>
+    `;
+
     // Sezione 3: Tabella Dettaglio Cantieri
     let sitesHtml = '';
     if (f.showSites) {
@@ -6188,23 +6197,23 @@ class GeemApp {
         <div class="report-card-panel">
           <div class="report-panel-header">
             <h4 class="report-panel-title">🏗️ Analisi Economica & Produttività per Cantiere (${rows.length})</h4>
-            <span class="report-panel-subtitle">Valori del periodo selezionato + avanzamento cumulativo commessa</span>
+            <span class="report-panel-subtitle">Clicca le intestazioni per ordinare &bull; Avanzamento periodo & commessa</span>
           </div>
           ${rows.length === 0 ? '<div style="font-size:0.82rem; color:var(--text-dim);">Nessun cantiere corrisponde ai filtri impostati.</div>' : `
             <div tabindex="0" role="region" aria-labelledby="rep-tbl-sites-caption" class="report-table-wrapper">
-              <table class="report-data-table report-data-table--stack">
+              <table id="rep-tbl-sites" data-sortable-table class="report-data-table report-data-table--stack">
                 <caption id="rep-tbl-sites-caption" style="position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);">Analisi per cantiere</caption>
                 <thead>
                   <tr>
-                    <th>Cantiere & Cliente</th>
-                    <th>Stato</th>
-                    <th class="num">Ore</th>
-                    <th class="num">Manodopera</th>
-                    <th class="num">Spese</th>
-                    <th class="num">Costo Periodo</th>
-                    <th class="num">Incassato Periodo</th>
-                    <th class="num">Flusso Periodo</th>
-                    <th class="num">Margine Cumulativo</th>
+                    ${sortableTh('rep-tbl-sites', 'Cantiere & Cliente', 'text', false)}
+                    ${sortableTh('rep-tbl-sites', 'Stato', 'text', false)}
+                    ${sortableTh('rep-tbl-sites', 'Ore', 'number', true)}
+                    ${sortableTh('rep-tbl-sites', 'Manodopera', 'number', true)}
+                    ${sortableTh('rep-tbl-sites', 'Spese', 'number', true)}
+                    ${sortableTh('rep-tbl-sites', 'Costo Periodo', 'number', true)}
+                    ${sortableTh('rep-tbl-sites', 'Incassato Periodo', 'number', true)}
+                    ${sortableTh('rep-tbl-sites', 'Flusso Periodo', 'number', true)}
+                    ${sortableTh('rep-tbl-sites', 'Margine Cumulativo', 'number', true)}
                   </tr>
                 </thead>
                 <tbody>
@@ -6215,20 +6224,22 @@ class GeemApp {
                     const cumMargin = r.cumulativeMarginPct !== null
                       ? `<strong style="color:${r.cumulativeProfit >= 0 ? 'var(--success)' : 'var(--danger)'};">${r.cumulativeMarginPct}%</strong> <small style="color:var(--text-dim); display:block;">Prev: ${fmtMoney(r.quoteAmount)}</small>`
                       : '<span style="color:var(--text-dim);">N/D</span>';
+                    const marginVal = r.cumulativeMarginPct !== null ? r.cumulativeMarginPct : -999999;
+                    const fullSiteLabel = r.code ? `${r.code} - ${r.name}` : r.name;
                     return `
                       <tr>
-                        <th>
-                          <div>${escapeHTML(r.code ? `${r.code} - ${r.name}` : r.name)}</div>
+                        <th data-value="${escapeHTML(fullSiteLabel)}">
+                          <div>${escapeHTML(fullSiteLabel)}</div>
                           <div style="font-size:0.7rem; font-weight:500; color:var(--text-muted);">${escapeHTML(r.clientName)}</div>
                         </th>
-                        <td data-label="Stato"><span class="item-badge ${stCls}" style="font-size:0.68rem;">${stLbl}</span></td>
-                        <td class="num" data-label="Ore">${r.hours}h</td>
-                        <td class="num" data-label="Manodopera">${fmtMoney(r.laborCost)}</td>
-                        <td class="num" data-label="Spese">${fmtMoney(r.expensesTotal)}</td>
-                        <td class="num" data-label="Costo Periodo"><strong>${fmtMoney(r.totalPeriodCost)}</strong> <small style="color:var(--text-dim);">(${r.shareOfPeriodCostsPct}%)</small></td>
-                        <td class="num" data-label="Incassato Periodo" style="color:var(--success);">${fmtMoney(r.periodPaid)}</td>
-                        <td class="num" data-label="Flusso Periodo" style="${flowColor} font-weight:800;">${r.periodNetFlow >= 0 ? '+' : ''}${fmtMoney(r.periodNetFlow)}</td>
-                        <td class="num" data-label="Margine Commessa">${cumMargin}</td>
+                        <td data-label="Stato" data-value="${escapeHTML(stLbl)}"><span class="item-badge ${stCls}" style="font-size:0.68rem;">${stLbl}</span></td>
+                        <td class="num" data-label="Ore" data-value="${r.hours}">${r.hours}h</td>
+                        <td class="num" data-label="Manodopera" data-value="${r.laborCost}">${fmtMoney(r.laborCost)}</td>
+                        <td class="num" data-label="Spese" data-value="${r.expensesTotal}">${fmtMoney(r.expensesTotal)}</td>
+                        <td class="num" data-label="Costo Periodo" data-value="${r.totalPeriodCost}"><strong>${fmtMoney(r.totalPeriodCost)}</strong> <small style="color:var(--text-dim);">(${r.shareOfPeriodCostsPct}%)</small></td>
+                        <td class="num" data-label="Incassato Periodo" data-value="${r.periodPaid}" style="color:var(--success);">${fmtMoney(r.periodPaid)}</td>
+                        <td class="num" data-label="Flusso Periodo" data-value="${r.periodNetFlow}" style="${flowColor} font-weight:800;">${r.periodNetFlow >= 0 ? '+' : ''}${fmtMoney(r.periodNetFlow)}</td>
+                        <td class="num" data-label="Margine Commessa" data-value="${marginVal}">${cumMargin}</td>
                       </tr>
                     `;
                   }).join('')}
@@ -6265,34 +6276,34 @@ class GeemApp {
           </div>
           ${wRows.length === 0 ? '<div style="font-size:0.82rem; color:var(--text-dim);">Nessuna registrazione ore trovata con i filtri attuali.</div>' : `
             <div tabindex="0" role="region" aria-labelledby="rep-tbl-workers-caption" class="report-table-wrapper">
-              <table class="report-data-table report-data-table--stack">
+              <table id="rep-tbl-workers" data-sortable-table class="report-data-table report-data-table--stack">
                 <caption id="rep-tbl-workers-caption" style="position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);">Rendiconto operai</caption>
                 <thead>
                   <tr>
-                    <th>Operaio & Mansione</th>
-                    <th class="num">Tariffa Media</th>
-                    <th class="num">Giorni</th>
-                    <th class="num">Ore Totali</th>
-                    <th class="num">Media h/gg</th>
-                    <th class="num">Quota %</th>
-                    <th class="num">Costo Totale</th>
-                    <th>Impiego Cantieri</th>
+                    ${sortableTh('rep-tbl-workers', 'Operaio & Mansione', 'text', false)}
+                    ${sortableTh('rep-tbl-workers', 'Tariffa Media', 'number', true)}
+                    ${sortableTh('rep-tbl-workers', 'Giorni', 'number', true)}
+                    ${sortableTh('rep-tbl-workers', 'Ore Totali', 'number', true)}
+                    ${sortableTh('rep-tbl-workers', 'Media h/gg', 'number', true)}
+                    ${sortableTh('rep-tbl-workers', 'Quota %', 'number', true)}
+                    ${sortableTh('rep-tbl-workers', 'Costo Totale', 'number', true)}
+                    ${sortableTh('rep-tbl-workers', 'Impiego Cantieri', 'text', false)}
                   </tr>
                 </thead>
                 <tbody>
                   ${wRows.map(w => `
                     <tr>
-                      <th>
+                      <th data-value="${escapeHTML(w.name)}">
                         <div>${escapeHTML(w.name)}</div>
                         <div style="font-size:0.7rem; font-weight:500; color:var(--text-muted);">${escapeHTML(w.role)}</div>
                       </th>
-                      <td class="num" data-label="Tariffa">${fmtMoney(w.hourlyRate)}/h</td>
-                      <td class="num" data-label="Giorni">${w.workDays} gg</td>
-                      <td class="num" data-label="Ore"><strong>${w.hours}h</strong></td>
-                      <td class="num" data-label="Media h/gg">${w.avgHoursPerDay}h</td>
-                      <td class="num" data-label="Quota">${w.shareOfHoursPct}%</td>
-                      <td class="num" data-label="Costo Totale"><strong>${fmtMoney(w.laborCost)}</strong></td>
-                      <td data-label="Cantieri" style="font-size:0.74rem; color:var(--text-muted);">${escapeHTML(w.topSitesLabel)}</td>
+                      <td class="num" data-label="Tariffa" data-value="${w.hourlyRate}">${fmtMoney(w.hourlyRate)}/h</td>
+                      <td class="num" data-label="Giorni" data-value="${w.workDays}">${w.workDays} gg</td>
+                      <td class="num" data-label="Ore" data-value="${w.hours}"><strong>${w.hours}h</strong></td>
+                      <td class="num" data-label="Media h/gg" data-value="${w.avgHoursPerDay}">${w.avgHoursPerDay}h</td>
+                      <td class="num" data-label="Quota" data-value="${w.shareOfHoursPct}">${w.shareOfHoursPct}%</td>
+                      <td class="num" data-label="Costo Totale" data-value="${w.laborCost}"><strong>${fmtMoney(w.laborCost)}</strong></td>
+                      <td data-label="Cantieri" data-value="${escapeHTML(w.topSitesLabel)}" style="font-size:0.74rem; color:var(--text-muted);">${escapeHTML(w.topSitesLabel)}</td>
                     </tr>
                   `).join('')}
                 </tbody>
@@ -6315,28 +6326,28 @@ class GeemApp {
           </div>
           ${eRows.length === 0 ? '<div style="font-size:0.82rem; color:var(--text-dim);">Nessuna spesa registrata nel periodo selezionato.</div>' : `
             <div tabindex="0" role="region" aria-labelledby="rep-tbl-expenses-caption" class="report-table-wrapper" style="max-block-size:420px;">
-              <table class="report-data-table report-data-table--stack">
+              <table id="rep-tbl-expenses" data-sortable-table class="report-data-table report-data-table--stack">
                 <caption id="rep-tbl-expenses-caption" style="position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);">Dettaglio spese</caption>
                 <thead>
                   <tr>
-                    <th>Data</th>
-                    <th>Categoria</th>
-                    <th>Descrizione & Documento</th>
-                    <th>Cantiere</th>
-                    <th class="num">Importo</th>
+                    ${sortableTh('rep-tbl-expenses', 'Data', 'text', false)}
+                    ${sortableTh('rep-tbl-expenses', 'Categoria', 'text', false)}
+                    ${sortableTh('rep-tbl-expenses', 'Descrizione & Documento', 'text', false)}
+                    ${sortableTh('rep-tbl-expenses', 'Cantiere', 'text', false)}
+                    ${sortableTh('rep-tbl-expenses', 'Importo', 'number', true)}
                   </tr>
                 </thead>
                 <tbody>
                   ${eRows.map(e => `
                     <tr>
-                      <th>${fmtDate(e.date)}</th>
-                      <td data-label="Categoria"><span class="item-badge badge-slate" style="font-size:0.68rem;">${escapeHTML(e.category)}</span></td>
-                      <td data-label="Descrizione">
+                      <th data-value="${escapeHTML(e.date || '')}">${fmtDate(e.date)}</th>
+                      <td data-label="Categoria" data-value="${escapeHTML(e.category)}"><span class="item-badge badge-slate" style="font-size:0.68rem;">${escapeHTML(e.category)}</span></td>
+                      <td data-label="Descrizione" data-value="${escapeHTML(e.description || '')}">
                         <div>${escapeHTML(e.description || 'Spesa di cantiere')}</div>
                         ${e.docNumber || e.notes ? `<div style="font-size:0.7rem; color:var(--text-dim);">${escapeHTML([e.docNumber, e.notes].filter(Boolean).join(' • '))}</div>` : ''}
                       </td>
-                      <td data-label="Cantiere" style="font-size:0.76rem; color:var(--text-muted);">${escapeHTML(e.siteLabel)}</td>
-                      <td class="num" data-label="Importo"><strong>${fmtMoney(e.amount)}</strong></td>
+                      <td data-label="Cantiere" data-value="${escapeHTML(e.siteLabel)}" style="font-size:0.76rem; color:var(--text-muted);">${escapeHTML(e.siteLabel)}</td>
+                      <td class="num" data-label="Importo" data-value="${e.amount}"><strong>${fmtMoney(e.amount)}</strong></td>
                     </tr>
                   `).join('')}
                 </tbody>
@@ -6363,24 +6374,24 @@ class GeemApp {
             </div>
             ${pRows.length === 0 ? '<div style="font-size:0.8rem; color:var(--text-dim);">Nessun incasso registrato nelle date selezionate.</div>' : `
               <div tabindex="0" role="region" aria-labelledby="rep-tbl-payments-caption" class="report-table-wrapper">
-                <table class="report-data-table report-data-table--stack">
+                <table id="rep-tbl-payments" data-sortable-table class="report-data-table report-data-table--stack">
                   <caption id="rep-tbl-payments-caption" style="position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);">Incassi del periodo</caption>
                   <thead>
                     <tr>
-                      <th>Data</th>
-                      <th>Cantiere & Causale</th>
-                      <th class="num">Importo</th>
+                      ${sortableTh('rep-tbl-payments', 'Data', 'text', false)}
+                      ${sortableTh('rep-tbl-payments', 'Cantiere & Causale', 'text', false)}
+                      ${sortableTh('rep-tbl-payments', 'Importo', 'number', true)}
                     </tr>
                   </thead>
                   <tbody>
                     ${pRows.map(p => `
                       <tr>
-                        <th>${fmtDate(p.date)}</th>
-                        <td data-label="Cantiere">
+                        <th data-value="${escapeHTML(p.date || '')}">${fmtDate(p.date)}</th>
+                        <td data-label="Cantiere" data-value="${escapeHTML(`${p.siteCode} - ${p.siteName}`)}">
                           <div><strong>${escapeHTML(`${p.siteCode} - ${p.siteName}`)}</strong></div>
                           ${p.note ? `<div style="font-size:0.7rem; color:var(--text-dim);">${escapeHTML(p.note)}</div>` : ''}
                         </td>
-                        <td class="num" data-label="Importo" style="color:var(--success); font-weight:800;">+${fmtMoney(p.amount)}</td>
+                        <td class="num" data-label="Importo" data-value="${p.amount}" style="color:var(--success); font-weight:800;">+${fmtMoney(p.amount)}</td>
                       </tr>
                     `).join('')}
                   </tbody>
@@ -6397,24 +6408,24 @@ class GeemApp {
             ${pendingRows.length === 0 && qRows.length === 0 ? '<div style="font-size:0.8rem; color:var(--text-dim);">Nessun credito residuo o preventivo nel periodo.</div>' : `
               ${pendingRows.length > 0 ? `
                 <div tabindex="0" role="region" aria-labelledby="rep-tbl-pending-caption" class="report-table-wrapper">
-                  <table class="report-data-table report-data-table--stack">
+                  <table id="rep-tbl-pending" data-sortable-table class="report-data-table report-data-table--stack">
                     <caption id="rep-tbl-pending-caption" style="position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);">Crediti aperti</caption>
                     <thead>
                       <tr>
-                        <th>Cantiere</th>
-                        <th class="num">Incassato</th>
-                        <th class="num">Residuo</th>
+                        ${sortableTh('rep-tbl-pending', 'Cantiere', 'text', false)}
+                        ${sortableTh('rep-tbl-pending', 'Incassato', 'number', true)}
+                        ${sortableTh('rep-tbl-pending', 'Residuo', 'number', true)}
                       </tr>
                     </thead>
                     <tbody>
                       ${pendingRows.map(sr => `
                         <tr>
-                          <th>
+                          <th data-value="${escapeHTML(`${sr.code} - ${sr.name}`)}">
                             <div>${escapeHTML(`${sr.code} - ${sr.name}`)}</div>
                             <div style="font-size:0.68rem; color:var(--text-dim);">${sr.status === 'completato' ? '🚨 COMPLETATO DA SALDARE' : 'In Corso'} • ${sr.percentPaid}% saldato</div>
                           </th>
-                          <td class="num" data-label="Incassato">${fmtMoney(sr.cumulativePaid)} / ${fmtMoney(sr.quoteAmount)}</td>
-                          <td class="num" data-label="Residuo" style="color:var(--primary); font-weight:800;">${fmtMoney(sr.balanceRemaining)}</td>
+                          <td class="num" data-label="Incassato" data-value="${sr.cumulativePaid}">${fmtMoney(sr.cumulativePaid)} / ${fmtMoney(sr.quoteAmount)}</td>
+                          <td class="num" data-label="Residuo" data-value="${sr.balanceRemaining}" style="color:var(--primary); font-weight:800;">${fmtMoney(sr.balanceRemaining)}</td>
                         </tr>
                       `).join('')}
                     </tbody>
@@ -6442,7 +6453,151 @@ class GeemApp {
       `;
     }
 
-    container.innerHTML = heroHtml + kpiHtml + chartsHtml + sitesHtml + workersHtml + expensesHtml + financeHtml;
+    const statusLiveEl = `<div id="rep-sort-status" role="status" style="position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);"></div>`;
+    container.innerHTML = statusLiveEl + heroHtml + kpiHtml + chartsHtml + sitesHtml + workersHtml + expensesHtml + financeHtml;
+    this.initSortableReportTables();
+  }
+
+  initSortableReportTables() {
+    if (typeof document === 'undefined') return;
+    const container = document.getElementById('report-live-container');
+    if (!container) return;
+
+    const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+    const hasInvokerCommands = typeof HTMLButtonElement !== 'undefined' && ('commandForElement' in HTMLButtonElement.prototype);
+    const statusEl = document.getElementById('rep-sort-status');
+
+    const sortTable = (table, button, forcedDirection = null) => {
+      if (!table || !button) return;
+      const th = button.closest('th');
+      const tbody = table.tBodies && table.tBodies[0];
+      if (!th || !tbody || !table.tHead || !table.tHead.rows[0]) return;
+
+      const nextDir = forcedDirection || (th.getAttribute('aria-sort') === 'ascending' ? 'descending' : 'ascending');
+      for (const header of table.tHead.rows[0].cells) {
+        header.removeAttribute('aria-sort');
+      }
+      th.setAttribute('aria-sort', nextDir);
+
+      const colIndex = th.cellIndex;
+      const colType = th.dataset.type || 'text';
+      const factor = nextDir === 'ascending' ? 1 : -1;
+
+      const rows = Array.from(tbody.rows);
+      const getCellVal = (row) => {
+        const cell = row.cells[colIndex];
+        if (!cell) return '';
+        return cell.dataset.value !== undefined ? cell.dataset.value : cell.textContent.trim();
+      };
+
+      rows.sort((a, b) => {
+        const va = getCellVal(a);
+        const vb = getCellVal(b);
+        if (colType === 'number') {
+          const na = parseFloat(va);
+          const nb = parseFloat(vb);
+          const valA = isNaN(na) ? -Infinity : na;
+          const valB = isNaN(nb) ? -Infinity : nb;
+          return factor * (valA - valB);
+        }
+        return factor * collator.compare(va, vb);
+      });
+
+      const applyReorder = () => {
+        for (const row of rows) {
+          if (typeof tbody.moveBefore === 'function') {
+            tbody.moveBefore(row, null);
+          } else {
+            tbody.appendChild(row);
+          }
+        }
+      };
+
+      if (typeof table.startViewTransition === 'function') {
+        table.startViewTransition(applyReorder);
+      } else {
+        applyReorder();
+      }
+
+      // Sincronizza la barra di ordinamento mobile se presente
+      const wrapper = table.closest('.report-table-wrapper');
+      if (wrapper) {
+        const mSelect = wrapper.querySelector('.rep-mobile-sort-select');
+        const mDirBtn = wrapper.querySelector('.rep-mobile-sort-dir');
+        if (mSelect) mSelect.value = String(colIndex);
+        if (mDirBtn) {
+          mDirBtn.textContent = nextDir === 'ascending' ? '↑ Crescente' : '↓ Decrescente';
+          mDirBtn.dataset.dir = nextDir;
+        }
+      }
+
+      if (statusEl) {
+        const label = button.textContent.trim();
+        statusEl.textContent = `Tabella ordinata per ${label}, ${nextDir === 'ascending' ? 'crescente' : 'decrescente'}, ${rows.length} righe`;
+      }
+    };
+
+    container.querySelectorAll('table[data-sortable-table]').forEach(table => {
+      if (!table.tHead || !table.tHead.rows[0]) return;
+
+      // Inietta barra compatta per ordinamento quando su schermo stretto (< 580px) la tabella passa a card impilate
+      const wrapper = table.closest('.report-table-wrapper');
+      const headers = Array.from(table.tHead.rows[0].cells);
+      const sortableHeaders = headers.filter(h => h.querySelector('button[command="--sort"]'));
+
+      if (wrapper && sortableHeaders.length > 0 && !wrapper.querySelector('.rep-mobile-sort-bar')) {
+        const bar = document.createElement('div');
+        bar.className = 'rep-mobile-sort-bar';
+
+        const lbl = document.createElement('label');
+        const selId = `${table.id}-mobile-sort`;
+        lbl.setAttribute('for', selId);
+        lbl.textContent = 'Ordina:';
+
+        const sel = document.createElement('select');
+        sel.id = selId;
+        sel.className = 'rep-mobile-sort-select';
+        sortableHeaders.forEach(h => {
+          const opt = document.createElement('option');
+          opt.value = String(h.cellIndex);
+          opt.textContent = h.querySelector('button').textContent.trim();
+          sel.appendChild(opt);
+        });
+
+        const dirBtn = document.createElement('button');
+        dirBtn.type = 'button';
+        dirBtn.className = 'rep-mobile-sort-dir';
+        dirBtn.dataset.dir = 'descending';
+        dirBtn.textContent = '↓ Decrescente';
+
+        sel.addEventListener('change', () => {
+          const targetTh = table.tHead.rows[0].cells[Number(sel.value)];
+          const btn = targetTh && targetTh.querySelector('button[command="--sort"]');
+          if (btn) sortTable(table, btn, 'ascending');
+        });
+
+        dirBtn.addEventListener('click', () => {
+          const targetTh = table.tHead.rows[0].cells[Number(sel.value)];
+          const btn = targetTh && targetTh.querySelector('button[command="--sort"]');
+          if (btn) sortTable(table, btn);
+        });
+
+        bar.append(lbl, sel, dirBtn);
+        wrapper.insertBefore(bar, table);
+      }
+
+      table.addEventListener('command', (event) => {
+        if (event.command === '--sort') {
+          sortTable(table, event.source);
+        }
+      });
+
+      if (!hasInvokerCommands) {
+        table.tHead.querySelectorAll('button[command="--sort"]').forEach(btn => {
+          btn.addEventListener('click', () => sortTable(table, btn));
+        });
+      }
+    });
   }
 
   generateReportPrintHTML(rep = null) {
@@ -6870,15 +7025,6 @@ class GeemApp {
     };
 
     const slides = [];
-    const wrapSplit = (mainHtml, sideHtml) => {
-      if (!sideHtml) return `<div class="wrapped-split-main">${mainHtml}</div>`;
-      return `
-        <div class="wrapped-split">
-          <div class="wrapped-split-main">${mainHtml}</div>
-          <div class="wrapped-split-side">${sideHtml}</div>
-        </div>
-      `;
-    };
 
     // SLIDE 1: COVER
     const excludedNote = rep.sitesMeta.excludedCount > 0
@@ -6886,61 +7032,53 @@ class GeemApp {
       : '';
     slides.push({
       theme: 'wrapped-theme-aurora',
-      html: wrapSplit(
-        `
-          <span class="wrapped-kicker">${compName} · Riepilogo</span>
-          <h2 class="wrapped-headline">${escapeHTML(title)}</h2>
-          <p class="wrapped-lead">
-            Ecco la storia dei cantieri, delle ore lavorate, dei costi e dei risultati economici dal <strong>${escapeHTML(periodSpan)}</strong>.
-          </p>
-        `,
-        `
-          <div class="wrapped-glass-card">
-            <div class="wrapped-rank-row">
-              <span>Cantieri analizzati</span>
-              <span class="wrapped-rank-val">${rep.sitesMeta.includedCount} su ${rep.sitesMeta.totalCount}</span>
-            </div>
-            <div class="wrapped-rank-row">
-              <span>Cantieri con movimenti</span>
-              <span class="wrapped-rank-val">${rep.sitesMeta.activeInPeriodCount}</span>
-            </div>
-            ${excludedNote}
+      html: `
+        <span class="wrapped-kicker">${compName} · Riepilogo</span>
+        <h2 class="wrapped-headline">${escapeHTML(title)}</h2>
+        <p class="wrapped-lead">
+          Ecco la storia dei cantieri, delle ore lavorate, dei costi e dei risultati economici dal <strong>${escapeHTML(periodSpan)}</strong>.
+        </p>
+        <div class="wrapped-glass-card">
+          <div class="wrapped-rank-row">
+            <span>Cantieri analizzati</span>
+            <span class="wrapped-rank-val">${rep.sitesMeta.includedCount} su ${rep.sitesMeta.totalCount}</span>
           </div>
-        `
-      )
+          <div class="wrapped-rank-row">
+            <span>Cantieri con movimenti</span>
+            <span class="wrapped-rank-val">${rep.sitesMeta.activeInPeriodCount}</span>
+          </div>
+          ${excludedNote}
+        </div>
+      `
     });
 
     // SLIDE 2: ORE & FORZA LAVORO
     const eqDays = (s.totalHours / 8).toFixed(1).replace('.', ',');
     slides.push({
       theme: 'wrapped-theme-electric',
-      html: wrapSplit(
-        `
-          <span class="wrapped-kicker">Tempo & Squadra</span>
-          <h2 class="wrapped-headline">Le vostre ore sul campo</h2>
-          <div class="wrapped-hero-number">${s.totalHours}h</div>
-          ${fmtDeltaChip(s.deltas.hoursPct, rep.options.prevPeriodLabel, false)}
-          <p class="wrapped-lead">
-            Un impegno pari a circa <strong>${eqDays} giornate lavorative piene</strong> distribuite su <strong>${s.uniqueWorkDays}</strong> giorni attivi.
-          </p>
-        `,
-        `
-          <div class="wrapped-glass-card">
-            <div class="wrapped-rank-row">
-              <span>Operai coinvolti</span>
-              <span class="wrapped-rank-val">${s.activeWorkersCount} risorse</span>
-            </div>
-            <div class="wrapped-rank-row">
-              <span>Media giornaliera cantiere</span>
-              <span class="wrapped-rank-val">${s.avgHoursPerWorkDay}h / giorno</span>
-            </div>
-            <div class="wrapped-rank-row">
-              <span>Costo manodopera totale</span>
-              <span class="wrapped-rank-val">${fmtMoney(s.totalLaborCost)}</span>
-            </div>
+      html: `
+        <span class="wrapped-kicker">Tempo & Squadra</span>
+        <h2 class="wrapped-headline">Le vostre ore sul campo</h2>
+        <div class="wrapped-hero-number">${s.totalHours}h</div>
+        ${fmtDeltaChip(s.deltas.hoursPct, rep.options.prevPeriodLabel, false)}
+        <p class="wrapped-lead">
+          Un impegno pari a circa <strong>${eqDays} giornate lavorative piene</strong> distribuite su <strong>${s.uniqueWorkDays}</strong> giorni attivi.
+        </p>
+        <div class="wrapped-glass-card">
+          <div class="wrapped-rank-row">
+            <span>Operai coinvolti</span>
+            <span class="wrapped-rank-val">${s.activeWorkersCount} risorse</span>
           </div>
-        `
-      )
+          <div class="wrapped-rank-row">
+            <span>Media giornaliera cantiere</span>
+            <span class="wrapped-rank-val">${s.avgHoursPerWorkDay}h / giorno</span>
+          </div>
+          <div class="wrapped-rank-row">
+            <span>Costo manodopera totale</span>
+            <span class="wrapped-rank-val">${fmtMoney(s.totalLaborCost)}</span>
+          </div>
+        </div>
+      `
     });
 
     // SLIDE 3: TOP OPERAIO / PODIO RISORSE
@@ -6949,29 +7087,25 @@ class GeemApp {
       const mvp = topWorkers[0];
       slides.push({
         theme: 'wrapped-theme-solar',
-        html: wrapSplit(
-          `
-            <span class="wrapped-kicker">MVP della Squadra</span>
-            <h2 class="wrapped-headline">${escapeHTML(mvp.name)} ha guidato i lavori</h2>
-            <div class="wrapped-hero-number">${mvp.hours}h</div>
-            <p class="wrapped-lead">
-              <strong>${escapeHTML(mvp.role)}</strong> • ${mvp.shareOfHoursPct}% del monte ore totale su ${mvp.workDays} giorni (${fmtMoney(mvp.laborCost)}).
-            </p>
-          `,
-          `
-            <div class="wrapped-glass-card">
-              ${topWorkers.map((w, idx) => `
-                <div class="wrapped-rank-row">
-                  <div class="wrapped-rank-left">
-                    <span class="wrapped-rank-num">${idx + 1}</span>
-                    <span class="wrapped-rank-name">${escapeHTML(w.name)}</span>
-                  </div>
-                  <span class="wrapped-rank-val">${w.hours}h (${w.shareOfHoursPct}%)</span>
+        html: `
+          <span class="wrapped-kicker">MVP della Squadra</span>
+          <h2 class="wrapped-headline">${escapeHTML(mvp.name)} ha guidato i lavori</h2>
+          <div class="wrapped-hero-number">${mvp.hours}h</div>
+          <p class="wrapped-lead">
+            <strong>${escapeHTML(mvp.role)}</strong> • ${mvp.shareOfHoursPct}% del monte ore totale su ${mvp.workDays} giorni (${fmtMoney(mvp.laborCost)}).
+          </p>
+          <div class="wrapped-glass-card">
+            ${topWorkers.map((w, idx) => `
+              <div class="wrapped-rank-row">
+                <div class="wrapped-rank-left">
+                  <span class="wrapped-rank-num">${idx + 1}</span>
+                  <span class="wrapped-rank-name">${escapeHTML(w.name)}</span>
                 </div>
-              `).join('')}
-            </div>
-          `
-        )
+                <span class="wrapped-rank-val">${w.hours}h (${w.shareOfHoursPct}%)</span>
+              </div>
+            `).join('')}
+          </div>
+        `
       });
     }
 
@@ -6981,34 +7115,30 @@ class GeemApp {
       const mainSite = topSites[0];
       slides.push({
         theme: 'wrapped-theme-gold',
-        html: wrapSplit(
-          `
-            <span class="wrapped-kicker">Cantiere Protagonista</span>
-            <h2 class="wrapped-headline">${escapeHTML(mainSite.name)}</h2>
-            <div class="wrapped-hero-number">${mainSite.shareOfPeriodCostsPct}%</div>
-            <p class="wrapped-lead">
-              Ha assorbito <strong>${fmtMoney(mainSite.totalPeriodCost)}</strong> di costi operativi (${mainSite.hours}h + ${fmtMoney(mainSite.expensesTotal)} spese) ed incassato <strong>${fmtMoney(mainSite.periodPaid)}</strong>.
-            </p>
-          `,
-          `
-            <div class="wrapped-glass-card">
-              ${topSites.map((st, idx) => `
-                <div>
-                  <div class="wrapped-rank-row">
-                    <div class="wrapped-rank-left">
-                      <span class="wrapped-rank-num">${idx + 1}</span>
-                      <span class="wrapped-rank-name">${escapeHTML(st.code ? `${st.code} · ${st.name}` : st.name)}</span>
-                    </div>
-                    <span class="wrapped-rank-val">${fmtMoney(st.totalPeriodCost)}</span>
+        html: `
+          <span class="wrapped-kicker">Cantiere Protagonista</span>
+          <h2 class="wrapped-headline">${escapeHTML(mainSite.name)}</h2>
+          <div class="wrapped-hero-number">${mainSite.shareOfPeriodCostsPct}%</div>
+          <p class="wrapped-lead">
+            Ha assorbito <strong>${fmtMoney(mainSite.totalPeriodCost)}</strong> di costi operativi (${mainSite.hours}h + ${fmtMoney(mainSite.expensesTotal)} spese) ed incassato <strong>${fmtMoney(mainSite.periodPaid)}</strong>.
+          </p>
+          <div class="wrapped-glass-card">
+            ${topSites.map((st, idx) => `
+              <div>
+                <div class="wrapped-rank-row">
+                  <div class="wrapped-rank-left">
+                    <span class="wrapped-rank-num">${idx + 1}</span>
+                    <span class="wrapped-rank-name">${escapeHTML(st.code ? `${st.code} · ${st.name}` : st.name)}</span>
                   </div>
-                  <div class="wrapped-mini-bar-track">
-                    <div class="wrapped-mini-bar-fill" style="width:${Math.max(8, st.shareOfPeriodCostsPct)}%;"></div>
-                  </div>
+                  <span class="wrapped-rank-val">${fmtMoney(st.totalPeriodCost)}</span>
                 </div>
-              `).join('')}
-            </div>
-          `
-        )
+                <div class="wrapped-mini-bar-track">
+                  <div class="wrapped-mini-bar-fill" style="width:${Math.max(8, st.shareOfPeriodCostsPct)}%;"></div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        `
       });
     }
 
@@ -7016,17 +7146,15 @@ class GeemApp {
     const topCats = rep.categoryRows.slice(0, 4);
     slides.push({
       theme: 'wrapped-theme-lime',
-      html: wrapSplit(
-        `
-          <span class="wrapped-kicker">Materiali & Costi Diretti</span>
-          <h2 class="wrapped-headline">${topCats[0] ? escapeHTML(topCats[0].category) : 'Struttura dei Costi'}</h2>
-          <div class="wrapped-hero-number">${fmtMoney(s.totalCosts)}</div>
-          ${fmtDeltaChip(s.deltas.costsPct, rep.options.prevPeriodLabel, true)}
-          <p class="wrapped-lead">
-            Composti al <strong>${s.laborSharePct}%</strong> da manodopera e al <strong>${s.expensesSharePct}%</strong> da spese e forniture (${s.expensesCount} documenti).
-          </p>
-        `,
-        topCats.length > 0 ? `
+      html: `
+        <span class="wrapped-kicker">Materiali & Costi Diretti</span>
+        <h2 class="wrapped-headline">${topCats[0] ? escapeHTML(topCats[0].category) : 'Struttura dei Costi'}</h2>
+        <div class="wrapped-hero-number">${fmtMoney(s.totalCosts)}</div>
+        ${fmtDeltaChip(s.deltas.costsPct, rep.options.prevPeriodLabel, true)}
+        <p class="wrapped-lead">
+          Composti al <strong>${s.laborSharePct}%</strong> da manodopera e al <strong>${s.expensesSharePct}%</strong> da spese e forniture (${s.expensesCount} documenti).
+        </p>
+        ${topCats.length > 0 ? `
           <div class="wrapped-glass-card">
             ${topCats.map(c => `
               <div>
@@ -7040,69 +7168,62 @@ class GeemApp {
               </div>
             `).join('')}
           </div>
-        ` : ''
-      )
+        ` : ''}
+      `
     });
 
     // SLIDE 6: CASSA & FLUSSO NETTO
     const flowSign = s.netCashflow >= 0 ? '+' : '';
     slides.push({
       theme: 'wrapped-theme-aurora',
-      html: wrapSplit(
-        `
-          <span class="wrapped-kicker">Cassa & Risultato</span>
-          <h2 class="wrapped-headline">${s.netCashflow >= 0 ? 'Periodo in positivo' : 'Periodo ad alta esposizione'}</h2>
-          <div class="wrapped-hero-number">${flowSign}${fmtMoney(s.netCashflow)}</div>
-          ${fmtDeltaChip(s.deltas.netPct, rep.options.prevPeriodLabel, false)}
-          <p class="wrapped-lead">
-            Hai incassato <strong>${fmtMoney(s.totalPaid)}</strong> (${s.paymentsCount} acconti/saldi) a fronte di <strong>${fmtMoney(s.totalCosts)}</strong> di uscite operative.
-          </p>
-        `,
-        `
-          <div class="wrapped-glass-card">
-            <div class="wrapped-rank-row">
-              <span>Entrate periodo</span>
-              <span class="wrapped-rank-val" style="color:#4ade80;">+${fmtMoney(s.totalPaid)}</span>
-            </div>
-            <div class="wrapped-rank-row">
-              <span>Costi periodo</span>
-              <span class="wrapped-rank-val" style="color:#fbbf24;">-${fmtMoney(s.totalCosts)}</span>
-            </div>
-            ${s.cashflowMarginPct !== null ? `
-              <div class="wrapped-rank-row">
-                <span>Marginalità di cassa</span>
-                <span class="wrapped-rank-val">${s.cashflowMarginPct}%</span>
-              </div>
-            ` : ''}
+      html: `
+        <span class="wrapped-kicker">Cassa & Risultato</span>
+        <h2 class="wrapped-headline">${s.netCashflow >= 0 ? 'Periodo in positivo' : 'Periodo ad alta esposizione'}</h2>
+        <div class="wrapped-hero-number">${flowSign}${fmtMoney(s.netCashflow)}</div>
+        ${fmtDeltaChip(s.deltas.netPct, rep.options.prevPeriodLabel, false)}
+        <p class="wrapped-lead">
+          Hai incassato <strong>${fmtMoney(s.totalPaid)}</strong> (${s.paymentsCount} acconti/saldi) a fronte di <strong>${fmtMoney(s.totalCosts)}</strong> di uscite operative.
+        </p>
+        <div class="wrapped-glass-card">
+          <div class="wrapped-rank-row">
+            <span>Entrate periodo</span>
+            <span class="wrapped-rank-val" style="color:#4ade80;">+${fmtMoney(s.totalPaid)}</span>
           </div>
-        `
-      )
+          <div class="wrapped-rank-row">
+            <span>Costi periodo</span>
+            <span class="wrapped-rank-val" style="color:#fbbf24;">-${fmtMoney(s.totalCosts)}</span>
+          </div>
+          ${s.cashflowMarginPct !== null ? `
+            <div class="wrapped-rank-row">
+              <span>Marginalità di cassa</span>
+              <span class="wrapped-rank-val">${s.cashflowMarginPct}%</span>
+            </div>
+          ` : ''}
+        </div>
+      `
     });
 
     // SLIDE 7: CREDITI, PREVENTIVI & NOTE
     const notesBlock = (f.executiveNotes && f.executiveNotes.trim())
-      ? `<div class="wrapped-glass-card" style="border-left:3px solid #38bdf8;"><div style="font-size:0.7rem; text-transform:uppercase; font-weight:800; opacity:0.75;">Note Direzionali</div><div style="font-size:0.86rem; line-height:1.45;">${escapeHTML(f.executiveNotes.trim())}</div></div>`
+      ? `<div class="wrapped-glass-card" style="border-left:3px solid #38bdf8;"><div style="font-size:0.7rem; text-transform:uppercase; font-weight:800; opacity:0.75;">Note Direzionali</div><div style="font-size:0.84rem; line-height:1.4;">${escapeHTML(f.executiveNotes.trim())}</div></div>`
       : '';
-    const slide7Side = notesBlock || (rep.insights[0] ? `
-      <div class="wrapped-glass-card">
-        <div style="font-size:0.88rem; line-height:1.5;">
-          💡 ${escapeHTML(rep.insights.slice(0, 2).join(' · '))}
-        </div>
-      </div>
-    ` : '');
     slides.push({
       theme: 'wrapped-theme-electric',
-      html: wrapSplit(
-        `
-          <span class="wrapped-kicker">Orizzonte & Crediti</span>
-          <h2 class="wrapped-headline">In attesa d'incasso</h2>
-          <div class="wrapped-hero-number">${fmtMoney(s.portfolioBalanceDue)}</div>
-          <p class="wrapped-lead">
-            Crediti residui su <strong>${rep.sitesWithPendingBalance.length}</strong> cantieri aperti e <strong>${s.quotesIssuedCount}</strong> preventivi emessi (${fmtMoney(s.quotesIssuedValue)}).
-          </p>
-        `,
-        slide7Side
-      )
+      html: `
+        <span class="wrapped-kicker">Orizzonte & Crediti</span>
+        <h2 class="wrapped-headline">In attesa d'incasso</h2>
+        <div class="wrapped-hero-number">${fmtMoney(s.portfolioBalanceDue)}</div>
+        <p class="wrapped-lead">
+          Crediti residui su <strong>${rep.sitesWithPendingBalance.length}</strong> cantieri aperti e <strong>${s.quotesIssuedCount}</strong> preventivi emessi (${fmtMoney(s.quotesIssuedValue)}).
+        </p>
+        ${notesBlock || (rep.insights[0] ? `
+          <div class="wrapped-glass-card">
+            <div style="font-size:0.84rem; line-height:1.45;">
+              💡 ${escapeHTML(rep.insights.slice(0, 2).join(' · '))}
+            </div>
+          </div>
+        ` : '')}
+      `
     });
 
     // SLIDE 8: POSTER FINALE RIASSUNTIVO
