@@ -4193,6 +4193,41 @@ body {
 /* ==========================================================================
    VIEW 8: REPORT & ANALISI DIREZIONALE (STUDIO + PRESENTAZIONE + PDF)
    ========================================================================== */
+#view-reports .section-toolbar {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+}
+
+#view-reports .toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+}
+
+#view-reports .toolbar-actions .btn {
+  flex: 1 1 140px;
+  justify-content: center;
+}
+
+@media (min-width: 768px) {
+  #view-reports .section-toolbar {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  #view-reports .toolbar-actions {
+    width: auto;
+    flex-wrap: nowrap;
+  }
+
+  #view-reports .toolbar-actions .btn {
+    flex: 0 0 auto;
+  }
+}
+
 .reports-config-box {
   background: var(--bg-card);
   border: 1px solid var(--border-subtle);
