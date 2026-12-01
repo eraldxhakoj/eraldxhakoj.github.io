@@ -8086,6 +8086,18 @@ class GeemApp {
     const syncBadge = document.getElementById('sync-badge');
     if (syncBadge) syncBadge.addEventListener('click', () => this.openAuthModal());
 
+    // Blocca lo scroll della pagina sottostante quando la sidebar è aperta (senza reflow di body.overflow)
+    const preventBgScrollWhenSidebarOpen = (e) => {
+      const sidebar = document.getElementById('app-sidebar');
+      if (!sidebar || !sidebar.classList.contains('open')) return;
+      const scroller = e.target && e.target.closest ? e.target.closest('#app-sidebar .sidebar-content') : null;
+      if (!scroller || scroller.scrollHeight <= scroller.clientHeight) {
+        e.preventDefault();
+      }
+    };
+    document.addEventListener('wheel', preventBgScrollWhenSidebarOpen, { passive: false });
+    document.addEventListener('touchmove', preventBgScrollWhenSidebarOpen, { passive: false });
+
     const wrappedDialog = document.getElementById('report-wrapped-dialog');
     if (wrappedDialog) {
       wrappedDialog.addEventListener('close', () => this.stopWrappedTimer());
