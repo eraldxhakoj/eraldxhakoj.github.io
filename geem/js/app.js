@@ -456,6 +456,53 @@ class GeemApp {
     this.quoteSearchQuery = '';
     this.editingQuoteId = null;
     this.currentQuoteEditorData = null;
+
+    // Modulo Report & Analisi Direzionale
+    const nowInit = new Date();
+    const prevMInit = nowInit.getMonth() === 0 ? 12 : nowInit.getMonth();
+    const prevYInit = nowInit.getMonth() === 0 ? nowInit.getFullYear() - 1 : nowInit.getFullYear();
+    const pad2 = (n) => String(n).padStart(2, '0');
+    const defaultCustomMonth = `${prevYInit}-${pad2(prevMInit)}`;
+    const defaultLastDay = new Date(prevYInit, prevMInit, 0).getDate();
+
+    this.reportFilters = {
+      periodType: 'last_month',
+      customMonth: defaultCustomMonth,
+      dateFrom: `${defaultCustomMonth}-01`,
+      dateTo: `${defaultCustomMonth}-${pad2(defaultLastDay)}`,
+      excludedSiteIds: [],
+      includeUnassigned: true,
+      siteStatus: 'all',
+      clientId: 'all',
+      workerId: 'all',
+      expenseCategory: 'all',
+      siteSort: 'cost_desc',
+      customTitle: '',
+      executiveNotes: '',
+      showKpis: true,
+      showCharts: true,
+      showSites: true,
+      showWorkers: true,
+      showExpenses: true,
+      showFinance: true
+    };
+
+    try {
+      if (typeof localStorage !== 'undefined') {
+        const savedRep = localStorage.getItem('geem_report_filters');
+        if (savedRep) {
+          const parsed = JSON.parse(savedRep);
+          if (parsed && typeof parsed === 'object') {
+            this.reportFilters = { ...this.reportFilters, ...parsed };
+            if (!Array.isArray(this.reportFilters.excludedSiteIds)) {
+              this.reportFilters.excludedSiteIds = [];
+            }
+          }
+        }
+      }
+    } catch (e) {
+      console.warn('Errore lettura filtri report da localStorage:', e);
+    }
   }
 
   init() {
@@ -483,7 +530,7 @@ class GeemApp {
   }
 
   initRouting() {
-    const validTabs = ['home', 'hours', 'expenses', 'sites', 'people', 'places', 'quotes', 'admin'];
+    const validTabs = ['home', 'hours', 'expenses', 'sites', 'people', 'places', 'quotes', 'reports', 'admin'];
     const getHashTab = () => {
       if (typeof window === 'undefined' || !window.location || !window.location.hash) return '';
       return window.location.hash.replace(/^#/, '').trim();
@@ -596,7 +643,7 @@ class GeemApp {
   }
 
   switchTab(tabId, updateHash = true) {
-    const validTabs = ['home', 'hours', 'expenses', 'sites', 'people', 'places', 'quotes', 'admin'];
+    const validTabs = ['home', 'hours', 'expenses', 'sites', 'people', 'places', 'quotes', 'reports', 'admin'];
     if (!validTabs.includes(tabId)) {
       tabId = 'home';
     }
@@ -633,6 +680,8 @@ class GeemApp {
 
     if (tabId === 'quotes') {
       this.renderQuotes();
+    } else if (tabId === 'reports') {
+      this.renderReports();
     }
 
     if (typeof window !== 'undefined' && window.scrollTo) {
@@ -819,6 +868,7 @@ class GeemApp {
     this.renderPeople();
     this.renderPlaces();
     this.renderQuotes();
+    this.renderReports();
   }
 
   renderSyncStatus() {
@@ -1218,6 +1268,35 @@ class GeemApp {
       filterSiteClient.innerHTML = '<option value="all">Tutti i clienti</option>' +
         clients.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
       filterSiteClient.value = current;
+    }
+
+    // Select filtri pagina Report Direzionale
+    const repClient = document.getElementById('rep-filter-client');
+    if (repClient) {
+      const current = this.reportFilters ? this.reportFilters.clientId : 'all';
+      repClient.innerHTML = '<option value="all">Tutti i clienti</option>' +
+        clients.map(c => `<option value="${c.id}">${escapeHTML(c.name)}</option>`).join('');
+      repClient.value = current || 'all';
+    }
+
+    const repWorker = document.getElementById('rep-filter-worker');
+    if (repWorker) {
+      const current = this.reportFilters ? this.reportFilters.workerId : 'all';
+      repWorker.innerHTML = '<option value="all">Tutti gli operai</option>' +
+        (store.data.workers || []).map(w => `<option value="${w.id}">${escapeHTML(w.name)} (${escapeHTML(w.role || 'Operaio')})</option>`).join('');
+      repWorker.value = current || 'all';
+    }
+
+    const repCat = document.getElementById('rep-filter-category');
+    if (repCat) {
+      const current = this.reportFilters ? this.reportFilters.expenseCategory : 'all';
+      const usedCats = new Set(expenseCats || []);
+      (store.data.expenses || []).forEach(e => {
+        if (e.category) usedCats.add(e.category);
+      });
+      repCat.innerHTML = '<option value="all">Tutte le categorie</option>' +
+        Array.from(usedCats).map(c => `<option value="${escapeHTML(c)}">${escapeHTML(c)}</option>`).join('');
+      repCat.value = current || 'all';
     }
   }
 
@@ -5577,6 +5656,10 @@ class GeemApp {
     const printDoc = document.getElementById('quote-print-document');
     if (!printDoc) return;
 
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.classList.remove('printing-report');
+    }
+
     printDoc.innerHTML = this.generateQuotePrintHTML(q);
     
     setTimeout(() => {
@@ -5591,10 +5674,1170 @@ class GeemApp {
     const printDoc = document.getElementById('quote-print-document');
     if (!printDoc) return;
 
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.classList.remove('printing-report');
+    }
+
     printDoc.innerHTML = this.generateQuotePrintHTML(this.currentQuoteEditorData);
 
     setTimeout(() => {
       window.print();
+    }, 120);
+  }
+
+  // ==========================================================================
+  // MODULO REPORT & ANALISI DIREZIONALE (PRESENTAZIONI & EXPORT PDF)
+  // ==========================================================================
+  openNovemberReport() {
+    const now = new Date();
+    const prevM = now.getMonth() === 0 ? 12 : now.getMonth();
+    const prevY = now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear();
+    const pad2 = (n) => String(n).padStart(2, '0');
+    const prevMonthStr = `${prevY}-${pad2(prevM)}`;
+
+    this.reportFilters.periodType = 'last_month';
+    this.reportFilters.customMonth = prevMonthStr;
+    this.saveReportFilters();
+    this.switchTab('reports');
+  }
+
+  saveReportFilters() {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('geem_report_filters', JSON.stringify(this.reportFilters));
+      }
+    } catch (e) {
+      console.warn('Errore salvataggio filtri report in localStorage:', e);
+    }
+  }
+
+  setReportPeriod(periodType) {
+    this.reportFilters.periodType = periodType || 'last_month';
+    this.saveReportFilters();
+    this.renderReports();
+  }
+
+  setReportCustomMonth(ym) {
+    if (!ym) return;
+    this.reportFilters.customMonth = ym;
+    this.reportFilters.periodType = 'custom_month';
+    this.saveReportFilters();
+    this.renderReports();
+  }
+
+  setReportCustomRange() {
+    const fromEl = document.getElementById('rep-date-from');
+    const toEl = document.getElementById('rep-date-to');
+    if (fromEl && fromEl.value) this.reportFilters.dateFrom = fromEl.value;
+    if (toEl && toEl.value) this.reportFilters.dateTo = toEl.value;
+    this.reportFilters.periodType = 'custom_range';
+    this.saveReportFilters();
+    this.renderReports();
+  }
+
+  toggleReportExcludedSite(siteId) {
+    const set = new Set(this.reportFilters.excludedSiteIds || []);
+    if (set.has(siteId)) {
+      set.delete(siteId);
+    } else {
+      set.add(siteId);
+    }
+    this.reportFilters.excludedSiteIds = Array.from(set);
+    this.saveReportFilters();
+    this.renderReports();
+  }
+
+  setReportSiteBulkAction(action) {
+    const allSites = store.data.sites || [];
+    if (action === 'include_all') {
+      this.reportFilters.excludedSiteIds = [];
+    } else if (action === 'only_active') {
+      this.reportFilters.excludedSiteIds = allSites
+        .filter(s => s.status !== 'in_corso')
+        .map(s => s.id);
+    } else if (action === 'exclude_completed') {
+      this.reportFilters.excludedSiteIds = allSites
+        .filter(s => s.status === 'completato')
+        .map(s => s.id);
+    } else if (action === 'exclude_all') {
+      this.reportFilters.excludedSiteIds = allSites.map(s => s.id);
+    }
+    this.saveReportFilters();
+    this.renderReports();
+  }
+
+  setReportIncludeUnassigned(checked) {
+    this.reportFilters.includeUnassigned = Boolean(checked);
+    this.saveReportFilters();
+    this.renderReports();
+  }
+
+  setReportFilter(key, value) {
+    this.reportFilters[key] = value || 'all';
+    this.saveReportFilters();
+    this.renderReports();
+  }
+
+  setReportTextMeta(key, value) {
+    this.reportFilters[key] = value || '';
+    this.saveReportFilters();
+    // Aggiorna titoli live senza perdere il focus dagli input
+    this.renderReportBodyOnly();
+  }
+
+  setReportSectionToggle(key, checked) {
+    this.reportFilters[key] = Boolean(checked);
+    this.saveReportFilters();
+    this.renderReportBodyOnly();
+  }
+
+  resetReportFilters() {
+    const now = new Date();
+    const prevM = now.getMonth() === 0 ? 12 : now.getMonth();
+    const prevY = now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear();
+    const pad2 = (n) => String(n).padStart(2, '0');
+    const prevMonthStr = `${prevY}-${pad2(prevM)}`;
+    const prevLastDay = new Date(prevY, prevM, 0).getDate();
+
+    this.reportFilters = {
+      periodType: 'last_month',
+      customMonth: prevMonthStr,
+      dateFrom: `${prevMonthStr}-01`,
+      dateTo: `${prevMonthStr}-${pad2(prevLastDay)}`,
+      excludedSiteIds: [],
+      includeUnassigned: true,
+      siteStatus: 'all',
+      clientId: 'all',
+      workerId: 'all',
+      expenseCategory: 'all',
+      siteSort: 'cost_desc',
+      customTitle: '',
+      executiveNotes: '',
+      showKpis: true,
+      showCharts: true,
+      showSites: true,
+      showWorkers: true,
+      showExpenses: true,
+      showFinance: true
+    };
+    this.saveReportFilters();
+    this.renderReports();
+    this.showToast('Filtri report ripristinati al mese scorso', 'info');
+  }
+
+  syncReportControlsUI(reportData) {
+    const f = this.reportFilters;
+
+    // Aggiorna label dinamica "Mese Scorso (Novembre 2026)"
+    const lastMonthLbl = document.getElementById('rep-btn-last-month-label');
+    if (lastMonthLbl) {
+      const now = new Date();
+      const prevM = now.getMonth() === 0 ? 12 : now.getMonth();
+      const mNames = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
+      lastMonthLbl.textContent = `Mese Scorso (${mNames[prevM - 1]})`;
+    }
+
+    document.querySelectorAll('[data-rep-period]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.repPeriod === f.periodType);
+    });
+
+    const monthWrap = document.getElementById('rep-custom-month-wrap');
+    const rangeWrap = document.getElementById('rep-custom-range-wrap');
+    if (monthWrap) monthWrap.style.display = f.periodType === 'custom_month' ? 'flex' : 'none';
+    if (rangeWrap) rangeWrap.style.display = f.periodType === 'custom_range' ? 'grid' : 'none';
+
+    const monthInput = document.getElementById('rep-month-picker');
+    if (monthInput && monthInput.value !== f.customMonth) monthInput.value = f.customMonth || '';
+
+    const fromInput = document.getElementById('rep-date-from');
+    const toInput = document.getElementById('rep-date-to');
+    if (fromInput && fromInput.value !== f.dateFrom) fromInput.value = f.dateFrom || '';
+    if (toInput && toInput.value !== f.dateTo) toInput.value = f.dateTo || '';
+
+    const rangeBadge = document.getElementById('rep-period-range-badge');
+    if (rangeBadge && reportData) {
+      rangeBadge.textContent = reportData.options.periodType === 'all'
+        ? 'Tutto lo Storico'
+        : `${fmtDate(reportData.options.startDate)} – ${fmtDate(reportData.options.endDate)}`;
+    }
+
+    const setSelect = (id, val) => {
+      const el = document.getElementById(id);
+      if (el && el.value !== val) el.value = val;
+    };
+    setSelect('rep-filter-status', f.siteStatus);
+    setSelect('rep-filter-client', f.clientId);
+    setSelect('rep-filter-worker', f.workerId);
+    setSelect('rep-filter-category', f.expenseCategory);
+    setSelect('rep-site-sort', f.siteSort);
+
+    const customTitleEl = document.getElementById('rep-custom-title');
+    if (customTitleEl && document.activeElement !== customTitleEl) {
+      customTitleEl.value = f.customTitle || '';
+    }
+    const notesEl = document.getElementById('rep-executive-notes');
+    if (notesEl && document.activeElement !== notesEl) {
+      notesEl.value = f.executiveNotes || '';
+    }
+
+    const setCheck = (id, checked) => {
+      const el = document.getElementById(id);
+      if (el) el.checked = Boolean(checked);
+    };
+    setCheck('rep-include-unassigned', f.includeUnassigned);
+    setCheck('rep-sec-kpis', f.showKpis);
+    setCheck('rep-sec-charts', f.showCharts);
+    setCheck('rep-sec-sites', f.showSites);
+    setCheck('rep-sec-workers', f.showWorkers);
+    setCheck('rep-sec-expenses', f.showExpenses);
+    setCheck('rep-sec-finance', f.showFinance);
+
+    // Render checklist cantieri inclusi / esclusi
+    const checklistEl = document.getElementById('report-sites-checklist');
+    const incCountEl = document.getElementById('rep-sites-included-count');
+    const totCountEl = document.getElementById('rep-sites-total-count');
+    const allSites = store.data.sites || [];
+    const excludedSet = new Set(f.excludedSiteIds || []);
+
+    if (totCountEl) totCountEl.textContent = allSites.length;
+    if (incCountEl && reportData) incCountEl.textContent = reportData.sitesMeta.includedCount;
+
+    if (checklistEl) {
+      const statusMap = { in_corso: 'In Corso', sospeso: 'Sospeso', completato: 'Chiuso' };
+      checklistEl.innerHTML = allSites.length === 0
+        ? '<span style="font-size:0.78rem; color:var(--text-dim);">Nessun cantiere registrato</span>'
+        : allSites.map(s => {
+            const isExcluded = excludedSet.has(s.id);
+            const stLbl = statusMap[s.status] || 'Attivo';
+            return `
+              <button type="button"
+                class="report-site-toggle-pill ${isExcluded ? 'excluded' : ''}"
+                onclick="app.toggleReportExcludedSite('${s.id}')"
+                aria-pressed="${!isExcluded}"
+                title="${isExcluded ? 'Clicca per reincludere questo cantiere nel report' : 'Clicca per escludere questo cantiere dal report'}">
+                <span class="rep-site-pill-state">${isExcluded ? '✕' : '✓'}</span>
+                <span class="rep-site-pill-name">${escapeHTML(s.code ? `${s.code} · ${s.name}` : s.name)}</span>
+                <span class="rep-site-pill-status">${stLbl}</span>
+              </button>
+            `;
+          }).join('');
+    }
+
+    // Header subtitle & summary
+    const subEl = document.getElementById('report-header-subtitle');
+    if (subEl && reportData) {
+      const exclTxt = reportData.sitesMeta.excludedCount > 0
+        ? ` • ${reportData.sitesMeta.excludedCount} esclusi`
+        : '';
+      subEl.textContent = `${reportData.options.periodLabel} • ${reportData.sitesMeta.includedCount} cantieri inclusi${exclTxt}`;
+    }
+
+    const activeSummary = document.getElementById('rep-active-filters-summary');
+    if (activeSummary && reportData) {
+      const parts = [`Periodo: ${reportData.options.periodLabel}`];
+      if (reportData.sitesMeta.excludedCount > 0) parts.push(`${reportData.sitesMeta.excludedCount} cantieri esclusi`);
+      if (f.workerId !== 'all') parts.push('Filtro operaio attivo');
+      if (f.expenseCategory !== 'all') parts.push(`Categoria: ${f.expenseCategory}`);
+      activeSummary.innerHTML = parts.map(p => `<strong style="color:#fff;">${escapeHTML(p)}</strong>`).join(' &bull; ');
+    }
+  }
+
+  getComputedReport() {
+    if (!store || typeof store.getReportData !== 'function') return null;
+    return store.getReportData(this.reportFilters);
+  }
+
+  renderDeltaPillHTML(deltaPct, invertPolarity = false) {
+    if (deltaPct === null || deltaPct === undefined) {
+      return '<span class="report-delta-pill report-delta-neutral">— N/D</span>';
+    }
+    if (deltaPct === 0) {
+      return '<span class="report-delta-pill report-delta-neutral">= 0%</span>';
+    }
+    const isUp = deltaPct > 0;
+    const isPositiveColor = invertPolarity ? !isUp : isUp;
+    const cls = isPositiveColor ? 'report-delta-up' : 'report-delta-down';
+    const arrow = isUp ? '▲' : '▼';
+    return `<span class="report-delta-pill ${cls}">${arrow} ${isUp ? '+' : ''}${deltaPct}%</span>`;
+  }
+
+  renderReports() {
+    const container = document.getElementById('report-live-container');
+    if (!container) return;
+    const reportData = this.getComputedReport();
+    if (!reportData) return;
+
+    this.syncReportControlsUI(reportData);
+    this.renderReportBodyOnly(reportData);
+  }
+
+  renderReportBodyOnly(precomputedData = null) {
+    const container = document.getElementById('report-live-container');
+    if (!container) return;
+    const rep = precomputedData || this.getComputedReport();
+    if (!rep) return;
+
+    const f = this.reportFilters;
+    const s = rep.summary;
+    const company = (store && typeof store.getCompany === 'function') ? store.getCompany() : {};
+    const statusMap = { in_corso: 'In Corso', sospeso: 'Sospeso', completato: 'Completato' };
+    const statusBadgeClass = { in_corso: 'badge-green', sospeso: 'badge-amber', completato: 'badge-slate' };
+
+    const reportTitle = (f.customTitle && f.customTitle.trim())
+      ? f.customTitle.trim()
+      : `Report Andamento Aziendale — ${rep.options.periodLabel}`;
+
+    const excludedBannerHtml = rep.sitesMeta.excludedCount > 0 ? `
+      <div class="report-excluded-notice">
+        <strong>⚠️ Cantieri esclusi dall'analisi (${rep.sitesMeta.excludedCount}):</strong>
+        <span>${rep.sitesMeta.excludedSites.map(x => `${escapeHTML(x.site.code || x.site.name)} (${escapeHTML(x.site.name)})`).join(', ')}</span>
+      </div>
+    ` : '';
+
+    const notesBannerHtml = (f.executiveNotes && f.executiveNotes.trim()) ? `
+      <div class="report-executive-notes-display">${escapeHTML(f.executiveNotes.trim())}</div>
+    ` : '';
+
+    const heroHtml = `
+      <div class="report-hero-banner">
+        <div class="report-hero-top">
+          <div>
+            <h3 class="report-hero-title">${escapeHTML(reportTitle)}</h3>
+            <div class="report-hero-meta">
+              <span>🏢 <strong>${escapeHTML(company.name || 'Impresa Edile')}</strong></span>
+              <span>📅 <strong>${rep.options.periodLabel}</strong> (${rep.options.periodType === 'all' ? 'Storico Completo' : `${fmtDate(rep.options.startDate)} – ${fmtDate(rep.options.endDate)}`})</span>
+              <span>🏗️ <strong>${rep.sitesMeta.includedCount}</strong> cantieri analizzati (${rep.sitesMeta.activeInPeriodCount} con movimenti nel periodo)</span>
+            </div>
+          </div>
+          <div style="display:flex; gap:8px; align-items:center;">
+            <span class="item-badge ${s.netCashflow >= 0 ? 'badge-green' : 'badge-red'}" style="font-size:0.78rem; padding:5px 12px;">
+              Flusso Periodo: ${s.netCashflow >= 0 ? '+' : ''}${fmtMoney(s.netCashflow)}
+            </span>
+          </div>
+        </div>
+        ${excludedBannerHtml}
+        ${notesBannerHtml}
+      </div>
+    `;
+
+    // Sezione 1: KPI Executive Cards + Confronto Periodo Precedente
+    const kpiHtml = f.showKpis ? `
+      <div class="report-kpi-grid">
+        <div class="report-kpi-card">
+          <div class="report-kpi-top">
+            <span class="report-kpi-label">Incassi Periodo</span>
+            ${this.renderDeltaPillHTML(s.deltas.paidPct, false)}
+          </div>
+          <div class="report-kpi-value" style="color:var(--success);">${fmtMoney(s.totalPaid)}</div>
+          <div class="report-kpi-sub">
+            ${s.paymentsCount} acconti/saldi ricevuti ${rep.options.prevPeriodLabel ? `• Prec: ${fmtMoney(s.prevTotals.paid)}` : ''}
+          </div>
+        </div>
+
+        <div class="report-kpi-card">
+          <div class="report-kpi-top">
+            <span class="report-kpi-label">Costi Operativi</span>
+            ${this.renderDeltaPillHTML(s.deltas.costsPct, true)}
+          </div>
+          <div class="report-kpi-value">${fmtMoney(s.totalCosts)}</div>
+          <div class="report-kpi-sub">
+            Manodopera ${s.laborSharePct}% (${fmtMoney(s.totalLaborCost)}) + Spese ${s.expensesSharePct}% (${fmtMoney(s.totalExpensesCost)})
+          </div>
+        </div>
+
+        <div class="report-kpi-card">
+          <div class="report-kpi-top">
+            <span class="report-kpi-label">Flusso Netto Periodo</span>
+            ${this.renderDeltaPillHTML(s.deltas.netPct, false)}
+          </div>
+          <div class="report-kpi-value" style="color:${s.netCashflow >= 0 ? 'var(--success)' : 'var(--danger)'};">
+            ${s.netCashflow >= 0 ? '+' : ''}${fmtMoney(s.netCashflow)}
+          </div>
+          <div class="report-kpi-sub">
+            ${s.cashflowMarginPct !== null ? `Marginalità cassa: ${s.cashflowMarginPct}% su incassi` : 'Saldo Entrate – Uscite del periodo'}
+          </div>
+        </div>
+
+        <div class="report-kpi-card">
+          <div class="report-kpi-top">
+            <span class="report-kpi-label">Ore Lavorate</span>
+            ${this.renderDeltaPillHTML(s.deltas.hoursPct, false)}
+          </div>
+          <div class="report-kpi-value" style="color:#38bdf8;">${s.totalHours}h</div>
+          <div class="report-kpi-sub">
+            ${s.activeWorkersCount} operai • ${s.uniqueWorkDays} gg lavorati (media ${s.avgHoursPerWorkDay}h/gg • ${fmtMoney(s.avgHourlyRate)}/h)
+          </div>
+        </div>
+
+        <div class="report-kpi-card">
+          <div class="report-kpi-top">
+            <span class="report-kpi-label">Spese & Materiali</span>
+            <span class="report-delta-pill report-delta-neutral">${s.expensesCount} doc.</span>
+          </div>
+          <div class="report-kpi-value" style="color:#fbbf24;">${fmtMoney(s.totalExpensesCost)}</div>
+          <div class="report-kpi-sub">
+            Spesa media: ${fmtMoney(s.avgExpenseAmount)}${rep.categoryRows[0] ? ` • Top: ${escapeHTML(rep.categoryRows[0].category)}` : ''}
+          </div>
+        </div>
+
+        <div class="report-kpi-card">
+          <div class="report-kpi-top">
+            <span class="report-kpi-label">Crediti Residui Cantieri</span>
+            <span class="report-delta-pill report-delta-neutral">${rep.sitesWithPendingBalance.length} aperti</span>
+          </div>
+          <div class="report-kpi-value" style="color:var(--primary);">${fmtMoney(s.portfolioBalanceDue)}</div>
+          <div class="report-kpi-sub">
+            Su portafoglio di ${fmtMoney(s.portfolioQuoteTotal)} (${rep.summary.quotesIssuedCount} preventivi emessi)
+          </div>
+        </div>
+      </div>
+
+      ${rep.insights.length > 0 ? `
+        <div class="report-card-panel">
+          <div class="report-panel-header">
+            <h4 class="report-panel-title">💡 Punti Salienti per Presentazione Aziendale</h4>
+            <span class="report-panel-subtitle">Sintesi automatica sui dati filtrati</span>
+          </div>
+          <ul class="report-insights-list">
+            ${rep.insights.map(txt => `<li>${escapeHTML(txt)}</li>`).join('')}
+          </ul>
+        </div>
+      ` : ''}
+    ` : '';
+
+    // Sezione 2: Grafici Andamento Temporale & Categorie
+    let chartsHtml = '';
+    if (f.showCharts) {
+      const maxVal = rep.timeline.reduce((m, b) => Math.max(m, b.totalCost, b.paid), 0) || 1;
+      const barsHtml = rep.timeline.length > 0
+        ? rep.timeline.map(b => {
+            const costH = Math.max(4, Math.round((b.totalCost / maxVal) * 122));
+            const paidH = Math.max(b.paid > 0 ? 4 : 0, Math.round((b.paid / maxVal) * 122));
+            return `
+              <div class="report-bar-col" title="${escapeHTML(b.label)} — Incassi: ${fmtMoney(b.paid)} | Costi: ${fmtMoney(b.totalCost)} (${b.hours}h)">
+                <div class="report-bar-meta">${b.hours}h</div>
+                <div class="report-bar-pair">
+                  <div class="report-bar-item report-bar-paid" style="height:${paidH}px;"></div>
+                  <div class="report-bar-item report-bar-cost" style="height:${costH}px;"></div>
+                </div>
+                <div class="report-bar-label">${escapeHTML(b.label)}</div>
+              </div>
+            `;
+          }).join('')
+        : '<div style="width:100%; text-align:center; padding:30px 10px; color:var(--text-dim); font-size:0.82rem;">Nessun movimento nel periodo selezionato.</div>';
+
+      const catBarsHtml = rep.categoryRows.length > 0
+        ? rep.categoryRows.slice(0, 6).map(c => `
+            <div class="report-cat-bar-row">
+              <div class="report-cat-bar-top">
+                <span><strong>${escapeHTML(c.category)}</strong> <small style="color:var(--text-dim);">(${c.count})</small></span>
+                <span><strong>${fmtMoney(c.total)}</strong> <small style="color:var(--text-dim);">(${c.sharePct}%)</small></span>
+              </div>
+              <div class="report-cat-bar-track">
+                <div class="report-cat-bar-fill" style="width:${Math.max(4, c.sharePct)}%;"></div>
+              </div>
+            </div>
+          `).join('')
+        : '<div style="font-size:0.8rem; color:var(--text-dim);">Nessuna spesa registrata nel periodo.</div>';
+
+      chartsHtml = `
+        <div class="report-charts-grid">
+          <div class="report-card-panel">
+            <div class="report-panel-header">
+              <h4 class="report-panel-title">📈 Andamento Entrate, Costi & Ore</h4>
+              <div class="report-chart-legend">
+                <span><i class="report-legend-dot" style="background:#22c55e;"></i>Incassi</span>
+                <span><i class="report-legend-dot" style="background:#38bdf8;"></i>Costi (Ore+Spese)</span>
+              </div>
+            </div>
+            <div class="report-bar-chart">${barsHtml}</div>
+          </div>
+
+          <div class="report-card-panel">
+            <div class="report-panel-header">
+              <h4 class="report-panel-title">⚖️ Struttura Costi & Categorie Spese</h4>
+              <span class="report-panel-subtitle">Manodopera ${s.laborSharePct}% vs Spese ${s.expensesSharePct}%</span>
+            </div>
+            <div class="report-stacked-bar" aria-label="Ripartizione costi manodopera e spese">
+              <div class="report-stacked-labor" style="width:${s.laborSharePct}%;"></div>
+              <div class="report-stacked-expenses" style="width:${s.expensesSharePct}%;"></div>
+            </div>
+            <div class="report-chart-legend" style="margin-bottom:4px;">
+              <span><i class="report-legend-dot" style="background:#38bdf8;"></i>Manodopera: ${fmtMoney(s.totalLaborCost)}</span>
+              <span><i class="report-legend-dot" style="background:#f59e0b;"></i>Spese: ${fmtMoney(s.totalExpensesCost)}</span>
+            </div>
+            <div class="report-cat-bar-list">${catBarsHtml}</div>
+          </div>
+        </div>
+      `;
+    }
+
+    // Sezione 3: Tabella Dettaglio Cantieri
+    let sitesHtml = '';
+    if (f.showSites) {
+      const rows = rep.siteRows;
+      sitesHtml = `
+        <div class="report-card-panel">
+          <div class="report-panel-header">
+            <h4 class="report-panel-title">🏗️ Analisi Economica & Produttività per Cantiere (${rows.length})</h4>
+            <span class="report-panel-subtitle">Valori del periodo selezionato + avanzamento cumulativo commessa</span>
+          </div>
+          ${rows.length === 0 ? '<div style="font-size:0.82rem; color:var(--text-dim);">Nessun cantiere corrisponde ai filtri impostati.</div>' : `
+            <div tabindex="0" role="region" aria-labelledby="rep-tbl-sites-caption" class="report-table-wrapper">
+              <table class="report-data-table report-data-table--stack">
+                <caption id="rep-tbl-sites-caption" style="position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);">Analisi per cantiere</caption>
+                <thead>
+                  <tr>
+                    <th>Cantiere & Cliente</th>
+                    <th>Stato</th>
+                    <th class="num">Ore</th>
+                    <th class="num">Manodopera</th>
+                    <th class="num">Spese</th>
+                    <th class="num">Costo Periodo</th>
+                    <th class="num">Incassato Periodo</th>
+                    <th class="num">Flusso Periodo</th>
+                    <th class="num">Margine Cumulativo</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${rows.map(r => {
+                    const stLbl = r.isUnassigned ? 'Generale' : (statusMap[r.status] || r.status);
+                    const stCls = r.isUnassigned ? 'badge-slate' : (statusBadgeClass[r.status] || 'badge-slate');
+                    const flowColor = r.periodNetFlow >= 0 ? 'color:var(--success);' : 'color:var(--danger);';
+                    const cumMargin = r.cumulativeMarginPct !== null
+                      ? `<strong style="color:${r.cumulativeProfit >= 0 ? 'var(--success)' : 'var(--danger)'};">${r.cumulativeMarginPct}%</strong> <small style="color:var(--text-dim); display:block;">Prev: ${fmtMoney(r.quoteAmount)}</small>`
+                      : '<span style="color:var(--text-dim);">N/D</span>';
+                    return `
+                      <tr>
+                        <th>
+                          <div>${escapeHTML(r.code ? `${r.code} - ${r.name}` : r.name)}</div>
+                          <div style="font-size:0.7rem; font-weight:500; color:var(--text-muted);">${escapeHTML(r.clientName)}</div>
+                        </th>
+                        <td data-label="Stato"><span class="item-badge ${stCls}" style="font-size:0.68rem;">${stLbl}</span></td>
+                        <td class="num" data-label="Ore">${r.hours}h</td>
+                        <td class="num" data-label="Manodopera">${fmtMoney(r.laborCost)}</td>
+                        <td class="num" data-label="Spese">${fmtMoney(r.expensesTotal)}</td>
+                        <td class="num" data-label="Costo Periodo"><strong>${fmtMoney(r.totalPeriodCost)}</strong> <small style="color:var(--text-dim);">(${r.shareOfPeriodCostsPct}%)</small></td>
+                        <td class="num" data-label="Incassato Periodo" style="color:var(--success);">${fmtMoney(r.periodPaid)}</td>
+                        <td class="num" data-label="Flusso Periodo" style="${flowColor} font-weight:800;">${r.periodNetFlow >= 0 ? '+' : ''}${fmtMoney(r.periodNetFlow)}</td>
+                        <td class="num" data-label="Margine Commessa">${cumMargin}</td>
+                      </tr>
+                    `;
+                  }).join('')}
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <th>TOTALE CANTIERI INCLUSI</th>
+                    <td data-label="Cantieri">${rows.length}</td>
+                    <td class="num" data-label="Ore Totali">${s.totalHours}h</td>
+                    <td class="num" data-label="Tot. Manodopera">${fmtMoney(s.totalLaborCost)}</td>
+                    <td class="num" data-label="Tot. Spese">${fmtMoney(s.totalExpensesCost)}</td>
+                    <td class="num" data-label="Tot. Costi Periodo">${fmtMoney(s.totalCosts)}</td>
+                    <td class="num" data-label="Tot. Incassi">${fmtMoney(s.totalPaid)}</td>
+                    <td class="num" data-label="Flusso Netto" style="color:${s.netCashflow >= 0 ? '#4ade80' : '#fb7185'};">${s.netCashflow >= 0 ? '+' : ''}${fmtMoney(s.netCashflow)}</td>
+                    <td class="num" data-label="Saldo Residuo">Residuo: ${fmtMoney(s.portfolioBalanceDue)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          `}
+        </div>
+      `;
+    }
+
+    // Sezione 4: Dettaglio Manodopera & Operai
+    let workersHtml = '';
+    if (f.showWorkers) {
+      const wRows = rep.workerRows;
+      workersHtml = `
+        <div class="report-card-panel">
+          <div class="report-panel-header">
+            <h4 class="report-panel-title">👷 Rendiconto Manodopera & Presenze (${wRows.length} risorse attive)</h4>
+            <span class="report-panel-subtitle">Totale periodo: ${s.totalHours}h • Costo: ${fmtMoney(s.totalLaborCost)}</span>
+          </div>
+          ${wRows.length === 0 ? '<div style="font-size:0.82rem; color:var(--text-dim);">Nessuna registrazione ore trovata con i filtri attuali.</div>' : `
+            <div tabindex="0" role="region" aria-labelledby="rep-tbl-workers-caption" class="report-table-wrapper">
+              <table class="report-data-table report-data-table--stack">
+                <caption id="rep-tbl-workers-caption" style="position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);">Rendiconto operai</caption>
+                <thead>
+                  <tr>
+                    <th>Operaio & Mansione</th>
+                    <th class="num">Tariffa Media</th>
+                    <th class="num">Giorni</th>
+                    <th class="num">Ore Totali</th>
+                    <th class="num">Media h/gg</th>
+                    <th class="num">Quota %</th>
+                    <th class="num">Costo Totale</th>
+                    <th>Impiego Cantieri</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${wRows.map(w => `
+                    <tr>
+                      <th>
+                        <div>${escapeHTML(w.name)}</div>
+                        <div style="font-size:0.7rem; font-weight:500; color:var(--text-muted);">${escapeHTML(w.role)}</div>
+                      </th>
+                      <td class="num" data-label="Tariffa">${fmtMoney(w.hourlyRate)}/h</td>
+                      <td class="num" data-label="Giorni">${w.workDays} gg</td>
+                      <td class="num" data-label="Ore"><strong>${w.hours}h</strong></td>
+                      <td class="num" data-label="Media h/gg">${w.avgHoursPerDay}h</td>
+                      <td class="num" data-label="Quota">${w.shareOfHoursPct}%</td>
+                      <td class="num" data-label="Costo Totale"><strong>${fmtMoney(w.laborCost)}</strong></td>
+                      <td data-label="Cantieri" style="font-size:0.74rem; color:var(--text-muted);">${escapeHTML(w.topSitesLabel)}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          `}
+        </div>
+      `;
+    }
+
+    // Sezione 5: Categorie Spese & Registro Movimenti
+    let expensesHtml = '';
+    if (f.showExpenses) {
+      const eRows = rep.detailedExpenses;
+      expensesHtml = `
+        <div class="report-card-panel">
+          <div class="report-panel-header">
+            <h4 class="report-panel-title">🧾 Registro Spese, Fatture & Scontrini (${eRows.length} voci)</h4>
+            <span class="report-panel-subtitle">Totale acquisti & costi diretti: ${fmtMoney(s.totalExpensesCost)}</span>
+          </div>
+          ${eRows.length === 0 ? '<div style="font-size:0.82rem; color:var(--text-dim);">Nessuna spesa registrata nel periodo selezionato.</div>' : `
+            <div tabindex="0" role="region" aria-labelledby="rep-tbl-expenses-caption" class="report-table-wrapper" style="max-block-size:420px;">
+              <table class="report-data-table report-data-table--stack">
+                <caption id="rep-tbl-expenses-caption" style="position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);">Dettaglio spese</caption>
+                <thead>
+                  <tr>
+                    <th>Data</th>
+                    <th>Categoria</th>
+                    <th>Descrizione & Documento</th>
+                    <th>Cantiere</th>
+                    <th class="num">Importo</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${eRows.map(e => `
+                    <tr>
+                      <th>${fmtDate(e.date)}</th>
+                      <td data-label="Categoria"><span class="item-badge badge-slate" style="font-size:0.68rem;">${escapeHTML(e.category)}</span></td>
+                      <td data-label="Descrizione">
+                        <div>${escapeHTML(e.description || 'Spesa di cantiere')}</div>
+                        ${e.docNumber || e.notes ? `<div style="font-size:0.7rem; color:var(--text-dim);">${escapeHTML([e.docNumber, e.notes].filter(Boolean).join(' • '))}</div>` : ''}
+                      </td>
+                      <td data-label="Cantiere" style="font-size:0.76rem; color:var(--text-muted);">${escapeHTML(e.siteLabel)}</td>
+                      <td class="num" data-label="Importo"><strong>${fmtMoney(e.amount)}</strong></td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          `}
+        </div>
+      `;
+    }
+
+    // Sezione 6: Incassi del Periodo, Crediti Residui & Preventivi Emessi
+    let financeHtml = '';
+    if (f.showFinance) {
+      const pRows = rep.periodPayments;
+      const qRows = rep.periodQuotes;
+      const pendingRows = rep.sitesWithPendingBalance;
+
+      financeHtml = `
+        <div class="report-charts-grid">
+          <div class="report-card-panel">
+            <div class="report-panel-header">
+              <h4 class="report-panel-title">💰 Incassi Ricevuti nel Periodo (${pRows.length})</h4>
+              <span class="report-panel-subtitle">Totale entrato: <strong style="color:var(--success);">${fmtMoney(s.totalPaid)}</strong></span>
+            </div>
+            ${pRows.length === 0 ? '<div style="font-size:0.8rem; color:var(--text-dim);">Nessun incasso registrato nelle date selezionate.</div>' : `
+              <div tabindex="0" role="region" aria-labelledby="rep-tbl-payments-caption" class="report-table-wrapper">
+                <table class="report-data-table report-data-table--stack">
+                  <caption id="rep-tbl-payments-caption" style="position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);">Incassi del periodo</caption>
+                  <thead>
+                    <tr>
+                      <th>Data</th>
+                      <th>Cantiere & Causale</th>
+                      <th class="num">Importo</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${pRows.map(p => `
+                      <tr>
+                        <th>${fmtDate(p.date)}</th>
+                        <td data-label="Cantiere">
+                          <div><strong>${escapeHTML(`${p.siteCode} - ${p.siteName}`)}</strong></div>
+                          ${p.note ? `<div style="font-size:0.7rem; color:var(--text-dim);">${escapeHTML(p.note)}</div>` : ''}
+                        </td>
+                        <td class="num" data-label="Importo" style="color:var(--success); font-weight:800;">+${fmtMoney(p.amount)}</td>
+                      </tr>
+                    `).join('')}
+                  </tbody>
+                </table>
+              </div>
+            `}
+          </div>
+
+          <div class="report-card-panel">
+            <div class="report-panel-header">
+              <h4 class="report-panel-title">📌 Crediti da Incassare & Preventivi (${pendingRows.length} crediti • ${qRows.length} prev.)</h4>
+              <span class="report-panel-subtitle">Residuo aperto: <strong style="color:var(--primary);">${fmtMoney(s.portfolioBalanceDue)}</strong></span>
+            </div>
+            ${pendingRows.length === 0 && qRows.length === 0 ? '<div style="font-size:0.8rem; color:var(--text-dim);">Nessun credito residuo o preventivo nel periodo.</div>' : `
+              ${pendingRows.length > 0 ? `
+                <div tabindex="0" role="region" aria-labelledby="rep-tbl-pending-caption" class="report-table-wrapper">
+                  <table class="report-data-table report-data-table--stack">
+                    <caption id="rep-tbl-pending-caption" style="position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);">Crediti aperti</caption>
+                    <thead>
+                      <tr>
+                        <th>Cantiere</th>
+                        <th class="num">Incassato</th>
+                        <th class="num">Residuo</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${pendingRows.map(sr => `
+                        <tr>
+                          <th>
+                            <div>${escapeHTML(`${sr.code} - ${sr.name}`)}</div>
+                            <div style="font-size:0.68rem; color:var(--text-dim);">${sr.status === 'completato' ? '🚨 COMPLETATO DA SALDARE' : 'In Corso'} • ${sr.percentPaid}% saldato</div>
+                          </th>
+                          <td class="num" data-label="Incassato">${fmtMoney(sr.cumulativePaid)} / ${fmtMoney(sr.quoteAmount)}</td>
+                          <td class="num" data-label="Residuo" style="color:var(--primary); font-weight:800;">${fmtMoney(sr.balanceRemaining)}</td>
+                        </tr>
+                      `).join('')}
+                    </tbody>
+                  </table>
+                </div>
+              ` : ''}
+              ${qRows.length > 0 ? `
+                <div style="margin-top:8px;">
+                  <div style="font-size:0.74rem; font-weight:700; color:var(--text-muted); margin-bottom:6px;">
+                    Preventivi Emessi nel Periodo (${qRows.length} • Totale ${fmtMoney(s.quotesIssuedValue)} • Accettati: ${s.quotesAcceptedCount}):
+                  </div>
+                  <div style="display:flex; flex-direction:column; gap:4px;">
+                    ${qRows.map(q => `
+                      <div style="display:flex; justify-content:space-between; font-size:0.76rem; padding:5px 8px; background:rgba(15,23,42,0.4); border-radius:6px; gap:8px;">
+                        <span><strong>${escapeHTML(q.number)}</strong> · ${escapeHTML(q.title)} <small style="color:var(--text-dim);">(${escapeHTML(q.clientName || 'N/D')})</small></span>
+                        <strong>${fmtMoney(q.computedTotals.grandTotal)}</strong>
+                      </div>
+                    `).join('')}
+                  </div>
+                </div>
+              ` : ''}
+            `}
+          </div>
+        </div>
+      `;
+    }
+
+    container.innerHTML = heroHtml + kpiHtml + chartsHtml + sitesHtml + workersHtml + expensesHtml + financeHtml;
+  }
+
+  generateReportPrintHTML(rep = null) {
+    const data = rep || this.getComputedReport();
+    if (!data) return '';
+
+    const f = this.reportFilters;
+    const s = data.summary;
+    const company = (store && typeof store.getCompany === 'function') ? store.getCompany() : {};
+    const statusMap = { in_corso: 'In Corso', sospeso: 'Sospeso', completato: 'Completato' };
+
+    const showLogo = Boolean((company.logoUrl || '').trim());
+    const logoSrc = (company.logoUrl || '').trim();
+    const compName = escapeHTML(company.name || 'Impresa Edile');
+    const compAddr = escapeHTML(company.address || '');
+    const compVat = company.vatNumber ? `P.IVA: ${escapeHTML(company.vatNumber)}` : '';
+    const compPhone = company.phone ? ` &bull; Tel: ${escapeHTML(company.phone)}` : '';
+    const compEmail = company.email ? `Email: ${escapeHTML(company.email)}` : '';
+
+    const reportTitle = (f.customTitle && f.customTitle.trim())
+      ? f.customTitle.trim()
+      : `Report Direzionale Andamento Aziendale — ${data.options.periodLabel}`;
+
+    const todayFmt = fmtDate(new Date().toISOString().split('T')[0]);
+    const periodBounds = data.options.periodType === 'all'
+      ? 'Tutto lo Storico'
+      : `${fmtDate(data.options.startDate)} – ${fmtDate(data.options.endDate)}`;
+
+    const fmtDeltaText = (dPct, prevLabel) => {
+      if (dPct === null || dPct === undefined) return prevLabel ? `Confronto ${prevLabel}: N/D` : '';
+      const sign = dPct > 0 ? '+' : '';
+      return `Rispetto a ${prevLabel || 'prec.'}: ${sign}${dPct}%`;
+    };
+
+    const brandLogoHtml = (showLogo && logoSrc)
+      ? `<img src="${escapeHTML(logoSrc)}" alt="${compName}" class="print-brand-logo" onerror="this.style.display='none'">`
+      : '';
+
+    const exclusionsHtml = data.sitesMeta.excludedCount > 0 ? `
+      <div class="rep-pdf-exclusion-box">
+        <strong>Cantieri esclusi dal presente report (${data.sitesMeta.excludedCount}):</strong>
+        ${data.sitesMeta.excludedSites.map(x => `${escapeHTML(x.site.code || '')} ${escapeHTML(x.site.name)} (${escapeHTML(x.reason)})`).join(' &bull; ')}
+      </div>
+    ` : '';
+
+    const notesHtml = (f.executiveNotes && f.executiveNotes.trim()) ? `
+      <div class="rep-pdf-notes-box">
+        <div style="font-size:0.68rem; font-weight:800; text-transform:uppercase; color:#475569; margin-bottom:2px;">Note Direzionali di Presentazione</div>
+        ${escapeHTML(f.executiveNotes.trim())}
+      </div>
+    ` : '';
+
+    const kpisPdfHtml = f.showKpis ? `
+      <div class="rep-pdf-kpi-grid">
+        <div class="rep-pdf-kpi">
+          <div class="rep-pdf-kpi-lbl">Incassi Periodo</div>
+          <div class="rep-pdf-kpi-val" style="color:#15803d;">${fmtDocMoney(s.totalPaid)}</div>
+          <div class="rep-pdf-kpi-sub">${s.paymentsCount} pagamenti &bull; ${escapeHTML(fmtDeltaText(s.deltas.paidPct, data.options.prevPeriodLabel))}</div>
+        </div>
+        <div class="rep-pdf-kpi">
+          <div class="rep-pdf-kpi-lbl">Costi Totali Operativi</div>
+          <div class="rep-pdf-kpi-val">${fmtDocMoney(s.totalCosts)}</div>
+          <div class="rep-pdf-kpi-sub">Ore ${s.laborSharePct}% (${fmtDocMoney(s.totalLaborCost)}) + Spese ${s.expensesSharePct}% (${fmtDocMoney(s.totalExpensesCost)})</div>
+        </div>
+        <div class="rep-pdf-kpi">
+          <div class="rep-pdf-kpi-lbl">Flusso Netto Periodo</div>
+          <div class="rep-pdf-kpi-val" style="color:${s.netCashflow >= 0 ? '#15803d' : '#b91c1c'};">${s.netCashflow >= 0 ? '+' : ''}${fmtDocMoney(s.netCashflow)}</div>
+          <div class="rep-pdf-kpi-sub">${s.cashflowMarginPct !== null ? `Marginalità cassa: ${s.cashflowMarginPct}%` : 'Differenza Entrate – Costi'}</div>
+        </div>
+        <div class="rep-pdf-kpi">
+          <div class="rep-pdf-kpi-lbl">Ore Lavorate</div>
+          <div class="rep-pdf-kpi-val">${s.totalHours}h</div>
+          <div class="rep-pdf-kpi-sub">${s.activeWorkersCount} operai &bull; ${s.uniqueWorkDays} gg (${s.avgHoursPerWorkDay}h/gg, media ${fmtDocMoney(s.avgHourlyRate)}/h)</div>
+        </div>
+        <div class="rep-pdf-kpi">
+          <div class="rep-pdf-kpi-lbl">Spese & Materiali</div>
+          <div class="rep-pdf-kpi-val">${fmtDocMoney(s.totalExpensesCost)}</div>
+          <div class="rep-pdf-kpi-sub">${s.expensesCount} movimenti (media ${fmtDocMoney(s.avgExpenseAmount)})</div>
+        </div>
+        <div class="rep-pdf-kpi">
+          <div class="rep-pdf-kpi-lbl">Crediti Residui Portafoglio</div>
+          <div class="rep-pdf-kpi-val">${fmtDocMoney(s.portfolioBalanceDue)}</div>
+          <div class="rep-pdf-kpi-sub">Su ${fmtDocMoney(s.portfolioQuoteTotal)} preventivati (${data.sitesMeta.includedCount} cantieri inclusi)</div>
+        </div>
+      </div>
+
+      ${data.insights.length > 0 ? `
+        <div style="margin-bottom:14px; page-break-inside:avoid;">
+          <div class="rep-pdf-section-title" style="margin-top:4px;">Punti Salienti & Osservazioni</div>
+          <ul style="margin:4px 0 0 18px; padding:0; font-size:0.74rem; color:#1e293b; line-height:1.45;">
+            ${data.insights.map(txt => `<li>${escapeHTML(txt)}</li>`).join('')}
+          </ul>
+        </div>
+      ` : ''}
+    ` : '';
+
+    let chartsPdfHtml = '';
+    if (f.showCharts) {
+      const timelineRows = data.timeline.map(b => `
+        <tr>
+          <td><strong>${escapeHTML(b.label)}</strong></td>
+          <td class="num">${b.hours}h</td>
+          <td class="num">${fmtDocMoney(b.laborCost)}</td>
+          <td class="num">${fmtDocMoney(b.expensesCost)}</td>
+          <td class="num"><strong>${fmtDocMoney(b.totalCost)}</strong></td>
+          <td class="num" style="color:#15803d;"><strong>${fmtDocMoney(b.paid)}</strong></td>
+        </tr>
+      `).join('');
+
+      const catBars = data.categoryRows.slice(0, 7).map(c => `
+        <div style="margin-bottom:6px;">
+          <div style="display:flex; justify-content:space-between; font-size:0.7rem;">
+            <span><strong>${escapeHTML(c.category)}</strong> (${c.count})</span>
+            <span><strong>${fmtDocMoney(c.total)}</strong> (${c.sharePct}%)</span>
+          </div>
+          <div class="rep-pdf-bar-track">
+            <div class="rep-pdf-bar-fill" style="width:${Math.max(3, c.sharePct)}%;"></div>
+          </div>
+        </div>
+      `).join('');
+
+      chartsPdfHtml = `
+        <div class="rep-pdf-section-title">Andamento Temporale & Ripartizione Costi</div>
+        <div class="rep-pdf-charts-two-col">
+          <div class="rep-pdf-card-light">
+            <div style="font-size:0.72rem; font-weight:800; text-transform:uppercase; color:#475569; margin-bottom:6px;">Progressione Temporale</div>
+            <table class="rep-pdf-table" style="margin-bottom:0;">
+              <thead>
+                <tr>
+                  <th>Periodo</th>
+                  <th class="num">Ore</th>
+                  <th class="num">Manod.</th>
+                  <th class="num">Spese</th>
+                  <th class="num">Tot. Costi</th>
+                  <th class="num">Incassi</th>
+                </tr>
+              </thead>
+              <tbody>${timelineRows || '<tr><td colspan="6">Nessun dato</td></tr>'}</tbody>
+            </table>
+          </div>
+          <div class="rep-pdf-card-light">
+            <div style="font-size:0.72rem; font-weight:800; text-transform:uppercase; color:#475569; margin-bottom:6px;">Mix Manodopera vs Categorie Spesa</div>
+            <div style="font-size:0.72rem; margin-bottom:8px;">
+              Manodopera: <strong>${s.laborSharePct}%</strong> (${fmtDocMoney(s.totalLaborCost)}) &bull;
+              Spese: <strong>${s.expensesSharePct}%</strong> (${fmtDocMoney(s.totalExpensesCost)})
+            </div>
+            ${catBars || '<div style="font-size:0.72rem; color:#64748b;">Nessuna spesa nel periodo</div>'}
+          </div>
+        </div>
+      `;
+    }
+
+    const sitesPdfHtml = f.showSites ? `
+      <div class="rep-pdf-section-title">Analisi Economica per Cantiere (${data.siteRows.length})</div>
+      <table class="rep-pdf-table">
+        <thead>
+          <tr>
+            <th>Cantiere & Cliente</th>
+            <th>Stato</th>
+            <th class="num">Ore</th>
+            <th class="num">Manodopera</th>
+            <th class="num">Spese</th>
+            <th class="num">Costo Periodo</th>
+            <th class="num">Incassato Periodo</th>
+            <th class="num">Flusso Periodo</th>
+            <th class="num">Prev. / Margine Tot.</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${data.siteRows.map(r => `
+            <tr>
+              <td>
+                <strong>${escapeHTML(r.code ? `${r.code} - ${r.name}` : r.name)}</strong><br>
+                <span style="font-size:0.65rem; color:#475569;">${escapeHTML(r.clientName)}</span>
+              </td>
+              <td>${r.isUnassigned ? 'Generale' : escapeHTML(statusMap[r.status] || r.status)}</td>
+              <td class="num">${r.hours}h</td>
+              <td class="num">${fmtDocMoney(r.laborCost)}</td>
+              <td class="num">${fmtDocMoney(r.expensesTotal)}</td>
+              <td class="num"><strong>${fmtDocMoney(r.totalPeriodCost)}</strong> (${r.shareOfPeriodCostsPct}%)</td>
+              <td class="num" style="color:#15803d;">${fmtDocMoney(r.periodPaid)}</td>
+              <td class="num" style="color:${r.periodNetFlow >= 0 ? '#15803d' : '#b91c1c'}; font-weight:700;">${r.periodNetFlow >= 0 ? '+' : ''}${fmtDocMoney(r.periodNetFlow)}</td>
+              <td class="num">${r.quoteAmount > 0 ? `${fmtDocMoney(r.quoteAmount)} (${r.cumulativeMarginPct !== null ? r.cumulativeMarginPct + '%' : 'N/D'})` : 'N/D'}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+        <tfoot>
+          <tr>
+            <td>TOTALE CANTIERI INCLUSI (${data.siteRows.length})</td>
+            <td></td>
+            <td class="num">${s.totalHours}h</td>
+            <td class="num">${fmtDocMoney(s.totalLaborCost)}</td>
+            <td class="num">${fmtDocMoney(s.totalExpensesCost)}</td>
+            <td class="num">${fmtDocMoney(s.totalCosts)}</td>
+            <td class="num">${fmtDocMoney(s.totalPaid)}</td>
+            <td class="num" style="color:${s.netCashflow >= 0 ? '#15803d' : '#b91c1c'};">${s.netCashflow >= 0 ? '+' : ''}${fmtDocMoney(s.netCashflow)}</td>
+            <td class="num">Residuo: ${fmtDocMoney(s.portfolioBalanceDue)}</td>
+          </tr>
+        </tfoot>
+      </table>
+    ` : '';
+
+    const workersPdfHtml = f.showWorkers && data.workerRows.length > 0 ? `
+      <div class="rep-pdf-section-title">Rendiconto Manodopera & Presenze (${data.workerRows.length} operai)</div>
+      <table class="rep-pdf-table">
+        <thead>
+          <tr>
+            <th>Operaio & Ruolo</th>
+            <th class="num">Tariffa Media</th>
+            <th class="num">Giorni</th>
+            <th class="num">Ore</th>
+            <th class="num">Media h/gg</th>
+            <th class="num">Quota %</th>
+            <th class="num">Costo Totale</th>
+            <th>Distribuzione Cantieri</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${data.workerRows.map(w => `
+            <tr>
+              <td><strong>${escapeHTML(w.name)}</strong> <span style="font-size:0.65rem; color:#475569;">(${escapeHTML(w.role)})</span></td>
+              <td class="num">${fmtDocMoney(w.hourlyRate)}/h</td>
+              <td class="num">${w.workDays}</td>
+              <td class="num"><strong>${w.hours}h</strong></td>
+              <td class="num">${w.avgHoursPerDay}h</td>
+              <td class="num">${w.shareOfHoursPct}%</td>
+              <td class="num"><strong>${fmtDocMoney(w.laborCost)}</strong></td>
+              <td style="font-size:0.66rem;">${escapeHTML(w.topSitesLabel)}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    ` : '';
+
+    const expensesPdfHtml = f.showExpenses && data.detailedExpenses.length > 0 ? `
+      <div class="rep-pdf-section-title">Dettaglio Spese & Forniture (${data.detailedExpenses.length} movimenti)</div>
+      <table class="rep-pdf-table">
+        <thead>
+          <tr>
+            <th>Data</th>
+            <th>Categoria</th>
+            <th>Descrizione & Documento</th>
+            <th>Cantiere</th>
+            <th class="num">Importo</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${data.detailedExpenses.map(e => `
+            <tr>
+              <td style="white-space:nowrap;">${fmtDate(e.date)}</td>
+              <td>${escapeHTML(e.category)}</td>
+              <td>
+                ${escapeHTML(e.description || 'Spesa')}
+                ${e.docNumber || e.notes ? `<br><span style="font-size:0.64rem; color:#64748b;">${escapeHTML([e.docNumber, e.notes].filter(Boolean).join(' • '))}</span>` : ''}
+              </td>
+              <td>${escapeHTML(e.siteLabel)}</td>
+              <td class="num"><strong>${fmtDocMoney(e.amount)}</strong></td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    ` : '';
+
+    const financePdfHtml = f.showFinance && (data.periodPayments.length > 0 || data.sitesWithPendingBalance.length > 0 || data.periodQuotes.length > 0) ? `
+      <div class="rep-pdf-section-title">Incassi del Periodo, Crediti Residui & Preventivi</div>
+      <div class="rep-pdf-charts-two-col">
+        <div>
+          <div style="font-size:0.72rem; font-weight:800; text-transform:uppercase; color:#475569; margin-bottom:4px;">Incassi Ricevuti (${fmtDocMoney(s.totalPaid)})</div>
+          <table class="rep-pdf-table">
+            <thead>
+              <tr><th>Data</th><th>Cantiere & Causale</th><th class="num">Importo</th></tr>
+            </thead>
+            <tbody>
+              ${data.periodPayments.length > 0 ? data.periodPayments.map(p => `
+                <tr>
+                  <td>${fmtDate(p.date)}</td>
+                  <td><strong>${escapeHTML(`${p.siteCode} - ${p.siteName}`)}</strong>${p.note ? `<br><span style="font-size:0.64rem; color:#64748b;">${escapeHTML(p.note)}</span>` : ''}</td>
+                  <td class="num" style="color:#15803d;"><strong>${fmtDocMoney(p.amount)}</strong></td>
+                </tr>
+              `).join('') : '<tr><td colspan="3">Nessun incasso nel periodo</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+        <div>
+          <div style="font-size:0.72rem; font-weight:800; text-transform:uppercase; color:#475569; margin-bottom:4px;">Crediti Residui Aperti (${fmtDocMoney(s.portfolioBalanceDue)})</div>
+          <table class="rep-pdf-table">
+            <thead>
+              <tr><th>Cantiere</th><th class="num">Incassato / Prev.</th><th class="num">Residuo</th></tr>
+            </thead>
+            <tbody>
+              ${data.sitesWithPendingBalance.length > 0 ? data.sitesWithPendingBalance.map(sr => `
+                <tr>
+                  <td><strong>${escapeHTML(`${sr.code} - ${sr.name}`)}</strong><br><span style="font-size:0.64rem; color:#64748b;">${sr.status === 'completato' ? 'Completato - Da saldare' : 'In Corso'} (${sr.percentPaid}%)</span></td>
+                  <td class="num">${fmtDocMoney(sr.cumulativePaid)} / ${fmtDocMoney(sr.quoteAmount)}</td>
+                  <td class="num"><strong>${fmtDocMoney(sr.balanceRemaining)}</strong></td>
+                </tr>
+              `).join('') : '<tr><td colspan="3">Tutti i cantieri inclusi risultano saldati</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      ${data.periodQuotes.length > 0 ? `
+        <table class="rep-pdf-table">
+          <thead>
+            <tr><th>N° Preventivo</th><th>Data</th><th>Oggetto & Cliente</th><th>Stato</th><th class="num">Totale Offerta</th></tr>
+          </thead>
+          <tbody>
+            ${data.periodQuotes.map(q => `
+              <tr>
+                <td><strong>${escapeHTML(q.number)}</strong></td>
+                <td>${fmtDate(q.date)}</td>
+                <td>${escapeHTML(q.title)} <span style="color:#475569;">(${escapeHTML(q.clientName || 'N/D')})</span></td>
+                <td>${escapeHTML(q.status || 'draft')}</td>
+                <td class="num"><strong>${fmtDocMoney(q.computedTotals.grandTotal)}</strong></td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      ` : ''}
+    ` : '';
+
+    return `
+      <div class="rep-pdf-doc">
+        <div class="rep-pdf-header">
+          <div style="display:flex; align-items:center; gap:12px;">
+            ${brandLogoHtml}
+            <div>
+              <span class="rep-pdf-badge">Report Direzionale Aziendale</span>
+              <h1 class="rep-pdf-title">${escapeHTML(reportTitle)}</h1>
+              <div class="rep-pdf-sub">
+                <strong>${compName}</strong>${compAddr ? ` &bull; ${compAddr}` : ''}${compVat ? ` &bull; ${compVat}` : ''}<br>
+                ${compEmail}${compPhone}
+              </div>
+            </div>
+          </div>
+          <div style="text-align:right; font-size:0.72rem; color:#475569; min-width:170px;">
+            <div>Periodo Analizzato:</div>
+            <div style="font-size:0.86rem; font-weight:800; color:#0f172a;">${escapeHTML(periodBounds)}</div>
+            <div style="margin-top:4px;">Generato il: <strong>${todayFmt}</strong></div>
+            <div>Cantieri analizzati: <strong>${data.sitesMeta.includedCount} / ${data.sitesMeta.totalCount}</strong></div>
+          </div>
+        </div>
+
+        ${exclusionsHtml}
+        ${notesHtml}
+        ${kpisPdfHtml}
+        ${chartsPdfHtml}
+        ${sitesPdfHtml}
+        ${workersPdfHtml}
+        ${expensesPdfHtml}
+        ${financePdfHtml}
+
+        <div class="print-footer-legal" style="margin-top:20px;">
+          <span>${escapeHTML(company.shortName || compName)} &bull; Report Analitico Cantieri & Finanza</span>
+          <span>Periodo ${escapeHTML(data.options.periodLabel)} &bull; Generato il ${todayFmt}</span>
+        </div>
+      </div>
+    `;
+  }
+
+  previewReport() {
+    const rep = this.getComputedReport();
+    if (!rep) return;
+
+    const paper = document.getElementById('report-preview-paper');
+    const title = document.getElementById('modal-report-preview-title');
+    if (paper) paper.innerHTML = this.generateReportPrintHTML(rep);
+    if (title) {
+      title.textContent = `Anteprima A4: ${(this.reportFilters.customTitle || '').trim() || rep.options.periodLabel}`;
+    }
+    this.openModal('modal-report-preview');
+  }
+
+  printReport() {
+    const rep = this.getComputedReport();
+    if (!rep) return;
+
+    const printDoc = document.getElementById('report-print-document');
+    if (!printDoc) return;
+
+    printDoc.innerHTML = this.generateReportPrintHTML(rep);
+
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.classList.add('printing-report');
+    }
+
+    const cleanup = () => {
+      if (typeof document !== 'undefined' && document.body) {
+        document.body.classList.remove('printing-report');
+      }
+      if (typeof window !== 'undefined' && window.removeEventListener) {
+        window.removeEventListener('afterprint', cleanup);
+      }
+    };
+
+    if (typeof window !== 'undefined' && window.addEventListener) {
+      window.addEventListener('afterprint', cleanup);
+    }
+
+    setTimeout(() => {
+      window.print();
+      // Fallback cleanup per browser/Safari che ritardano afterprint
+      setTimeout(cleanup, 1500);
     }, 120);
   }
 

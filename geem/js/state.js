@@ -1720,6 +1720,713 @@ class StateStore {
       completedWithBalanceCount: sitesWithPendingBalance.filter(s => s.isCompleted).length
     };
   }
+
+  /**
+   * Calcola tutte le metriche dettagliate per la pagina Report & Esportazione PDF.
+   * Supporta periodi predefiniti, mese specifico, range custom, esclusione cantieri e filtri multipli.
+   */
+  getReportData(options = {}) {
+    const pad = (n) => String(n).padStart(2, '0');
+    const monthNames = [
+      'Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno',
+      'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'
+    ];
+    const shortMonths = ['Gen', 'Feb', 'Mar', 'Apr', 'Mag', 'Giu', 'Lug', 'Ago', 'Set', 'Ott', 'Nov', 'Dic'];
+
+    const daysInMonth = (year, month1to12) => new Date(year, month1to12, 0).getDate();
+    const parseIso = (isoStr) => {
+      if (!isoStr || typeof isoStr !== 'string') return null;
+      const parts = isoStr.split('-').map(Number);
+      if (parts.length !== 3 || parts.some(isNaN)) return null;
+      return { y: parts[0], m: parts[1], d: parts[2] };
+    };
+    const toIso = (y, m, d) => `${y}-${pad(m)}-${pad(d)}`;
+    const diffDaysInclusive = (fromStr, toStr) => {
+      const a = parseIso(fromStr);
+      const b = parseIso(toStr);
+      if (!a || !b) return 0;
+      const utcA = Date.UTC(a.y, a.m - 1, a.d);
+      const utcB = Date.UTC(b.y, b.m - 1, b.d);
+      return Math.max(1, Math.round((utcB - utcA) / 86400000) + 1);
+    };
+    const shiftIsoDays = (isoStr, deltaDays) => {
+      const p = parseIso(isoStr);
+      if (!p) return '';
+      const dt = new Date(Date.UTC(p.y, p.m - 1, p.d + deltaDays));
+      return toIso(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate());
+    };
+
+    const now = new Date();
+    const curY = now.getFullYear();
+    const curM = now.getMonth() + 1; // 1..12
+
+    const periodType = options.periodType || 'last_month';
+    let startDate = '';
+    let endDate = '';
+    let periodLabel = '';
+    let prevStartDate = '';
+    let prevEndDate = '';
+    let prevPeriodLabel = '';
+
+    if (periodType === 'current_month') {
+      startDate = toIso(curY, curM, 1);
+      endDate = toIso(curY, curM, daysInMonth(curY, curM));
+      periodLabel = `${monthNames[curM - 1]} ${curY}`;
+      const pM = curM === 1 ? 12 : curM - 1;
+      const pY = curM === 1 ? curY - 1 : curY;
+      prevStartDate = toIso(pY, pM, 1);
+      prevEndDate = toIso(pY, pM, daysInMonth(pY, pM));
+      prevPeriodLabel = `${monthNames[pM - 1]} ${pY}`;
+    } else if (periodType === 'last_month') {
+      const targetM = curM === 1 ? 12 : curM - 1;
+      const targetY = curM === 1 ? curY - 1 : curY;
+      startDate = toIso(targetY, targetM, 1);
+      endDate = toIso(targetY, targetM, daysInMonth(targetY, targetM));
+      periodLabel = `${monthNames[targetM - 1]} ${targetY}`;
+      const pM = targetM === 1 ? 12 : targetM - 1;
+      const pY = targetM === 1 ? targetY - 1 : targetY;
+      prevStartDate = toIso(pY, pM, 1);
+      prevEndDate = toIso(pY, pM, daysInMonth(pY, pM));
+      prevPeriodLabel = `${monthNames[pM - 1]} ${pY}`;
+    } else if (periodType === 'quarter') {
+      // Ultimi 3 mesi completi + corrente oppure ultimi 3 mesi solari fino a fine mese scorso/corrente
+      // Calcoliamo ultimi 3 mesi solari terminanti al mese scorso se siamo a inizio mese o inclusivo degli ultimi 3 mesi
+      const endM = curM === 1 ? 12 : curM - 1;
+      const endY = curM === 1 ? curY - 1 : curY;
+      let startM = endM - 2;
+      let startY = endY;
+      if (startM <= 0) {
+        startM += 12;
+        startY -= 1;
+      }
+      startDate = toIso(startY, startM, 1);
+      endDate = toIso(endY, endM, daysInMonth(endY, endM));
+      periodLabel = `Trimestre ${shortMonths[startM - 1]}–${shortMonths[endM - 1]} ${endY}`;
+      let pEndM = startM - 1;
+      let pEndY = startY;
+      if (pEndM <= 0) {
+        pEndM += 12;
+        pEndY -= 1;
+      }
+      let pStartM = pEndM - 2;
+      let pStartY = pEndY;
+      if (pStartM <= 0) {
+        pStartM += 12;
+        pStartY -= 1;
+      }
+      prevStartDate = toIso(pStartY, pStartM, 1);
+      prevEndDate = toIso(pEndY, pEndM, daysInMonth(pEndY, pEndM));
+      prevPeriodLabel = `${shortMonths[pStartM - 1]}–${shortMonths[pEndM - 1]} ${pEndY}`;
+    } else if (periodType === 'year') {
+      startDate = `${curY}-01-01`;
+      endDate = `${curY}-12-31`;
+      periodLabel = `Anno ${curY}`;
+      prevStartDate = `${curY - 1}-01-01`;
+      prevEndDate = `${curY - 1}-12-31`;
+      prevPeriodLabel = `Anno ${curY - 1}`;
+    } else if (periodType === 'custom_month') {
+      const cm = (options.customMonth || '').match(/^(\d{4})-(\d{2})$/);
+      const y = cm ? parseInt(cm[1], 10) : (curM === 1 ? curY - 1 : curY);
+      const m = cm ? parseInt(cm[2], 10) : (curM === 1 ? 12 : curM - 1);
+      startDate = toIso(y, m, 1);
+      endDate = toIso(y, m, daysInMonth(y, m));
+      periodLabel = `${monthNames[m - 1]} ${y}`;
+      const pM = m === 1 ? 12 : m - 1;
+      const pY = m === 1 ? y - 1 : y;
+      prevStartDate = toIso(pY, pM, 1);
+      prevEndDate = toIso(pY, pM, daysInMonth(pY, pM));
+      prevPeriodLabel = `${monthNames[pM - 1]} ${pY}`;
+    } else if (periodType === 'custom_range' && options.dateFrom && options.dateTo) {
+      startDate = options.dateFrom <= options.dateTo ? options.dateFrom : options.dateTo;
+      endDate = options.dateFrom <= options.dateTo ? options.dateTo : options.dateFrom;
+      const fmtIt = (s) => {
+        const p = parseIso(s);
+        return p ? `${pad(p.d)}/${pad(p.m)}/${p.y}` : s;
+      };
+      periodLabel = `${fmtIt(startDate)} – ${fmtIt(endDate)}`;
+      const len = diffDaysInclusive(startDate, endDate);
+      prevEndDate = shiftIsoDays(startDate, -1);
+      prevStartDate = shiftIsoDays(prevEndDate, -(len - 1));
+      prevPeriodLabel = `${fmtIt(prevStartDate)} – ${fmtIt(prevEndDate)}`;
+    } else {
+      // 'all'
+      startDate = '1970-01-01';
+      endDate = '2099-12-31';
+      periodLabel = 'Tutto lo Storico Aziendale';
+      prevStartDate = '';
+      prevEndDate = '';
+      prevPeriodLabel = '';
+    }
+
+    const excludedSet = new Set(Array.isArray(options.excludedSiteIds) ? options.excludedSiteIds : []);
+    const siteStatusFilter = options.siteStatus || 'all';
+    const clientFilter = options.clientId || 'all';
+    const workerFilter = options.workerId || 'all';
+    const categoryFilter = options.expenseCategory || 'all';
+    const includeUnassigned = options.includeUnassigned !== false;
+
+    const allSites = Array.isArray(this.data.sites) ? this.data.sites : [];
+    const workers = Array.isArray(this.data.workers) ? this.data.workers : [];
+    const clients = Array.isArray(this.data.clients) ? this.data.clients : [];
+    const allTimesheets = Array.isArray(this.data.timesheets) ? this.data.timesheets : [];
+    const allExpenses = Array.isArray(this.data.expenses) ? this.data.expenses : [];
+    const allQuotes = typeof this.getQuotes === 'function' ? this.getQuotes() : (this.data.quotes || []);
+
+    const includedSites = [];
+    const excludedSites = [];
+
+    allSites.forEach(site => {
+      const isExplicitlyExcluded = excludedSet.has(site.id);
+      const statusMismatch = siteStatusFilter !== 'all' && site.status !== siteStatusFilter;
+      const clientMismatch = clientFilter !== 'all' && site.clientId !== clientFilter;
+      if (isExplicitlyExcluded || statusMismatch || clientMismatch) {
+        excludedSites.push({
+          site,
+          reason: isExplicitlyExcluded ? 'escluso manualmente' : (statusMismatch ? 'filtro stato' : 'filtro cliente')
+        });
+      } else {
+        includedSites.push(site);
+      }
+    });
+
+    const includedSiteIds = new Set(includedSites.map(s => s.id));
+
+    const isItemSiteAllowed = (siteId) => {
+      if (!siteId) {
+        // Le voci senza cantiere si includono solo se non stiamo filtrando per un cliente o stato specifico
+        // (oppure se includeUnassigned è true e non ci sono filtri restrittivi di cliente/stato)
+        if (!includeUnassigned || excludedSet.has('__unassigned__')) return false;
+        if (clientFilter !== 'all' || siteStatusFilter !== 'all') return false;
+        return true;
+      }
+      return includedSiteIds.has(siteId);
+    };
+
+    const inRange = (dateStr, s, e) => Boolean(dateStr && s && e && dateStr >= s && dateStr <= e);
+
+    // Filtra movimenti del periodo corrente
+    const periodTimesheets = allTimesheets.filter(t =>
+      inRange(t.date, startDate, endDate) &&
+      isItemSiteAllowed(t.siteId) &&
+      (workerFilter === 'all' || t.workerId === workerFilter)
+    );
+
+    const periodExpenses = allExpenses.filter(e =>
+      inRange(e.date, startDate, endDate) &&
+      isItemSiteAllowed(e.siteId) &&
+      (categoryFilter === 'all' || e.category === categoryFilter)
+    );
+
+    const periodPayments = [];
+    includedSites.forEach(site => {
+      const payments = Array.isArray(site.payments) ? site.payments : [];
+      payments.forEach(p => {
+        if (inRange(p.date, startDate, endDate)) {
+          periodPayments.push({
+            ...p,
+            amount: parseFloat(p.amount) || 0,
+            siteId: site.id,
+            siteCode: site.code,
+            siteName: site.name,
+            clientId: site.clientId
+          });
+        }
+      });
+    });
+    periodPayments.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+
+    // Filtra movimenti del periodo precedente per il confronto Delta %
+    let prevHours = 0;
+    let prevLaborCost = 0;
+    let prevExpensesCost = 0;
+    let prevPaid = 0;
+    if (prevStartDate && prevEndDate) {
+      const prevTs = allTimesheets.filter(t =>
+        inRange(t.date, prevStartDate, prevEndDate) &&
+        isItemSiteAllowed(t.siteId) &&
+        (workerFilter === 'all' || t.workerId === workerFilter)
+      );
+      prevHours = prevTs.reduce((acc, t) => acc + (parseFloat(t.hours) || 0), 0);
+      prevLaborCost = prevTs.reduce((acc, t) => acc + (parseFloat(t.total) || 0), 0);
+
+      const prevExp = allExpenses.filter(e =>
+        inRange(e.date, prevStartDate, prevEndDate) &&
+        isItemSiteAllowed(e.siteId) &&
+        (categoryFilter === 'all' || e.category === categoryFilter)
+      );
+      prevExpensesCost = prevExp.reduce((acc, e) => acc + (parseFloat(e.amount) || 0), 0);
+
+      includedSites.forEach(site => {
+        const payments = Array.isArray(site.payments) ? site.payments : [];
+        payments.forEach(p => {
+          if (inRange(p.date, prevStartDate, prevEndDate)) {
+            prevPaid += parseFloat(p.amount) || 0;
+          }
+        });
+      });
+    }
+    const prevTotalCosts = prevLaborCost + prevExpensesCost;
+    const prevNetCashflow = prevPaid - prevTotalCosts;
+
+    // Metriche principali periodo corrente
+    const totalHours = periodTimesheets.reduce((acc, t) => acc + (parseFloat(t.hours) || 0), 0);
+    const totalLaborCost = periodTimesheets.reduce((acc, t) => acc + (parseFloat(t.total) || 0), 0);
+    const totalExpensesCost = periodExpenses.reduce((acc, e) => acc + (parseFloat(e.amount) || 0), 0);
+    const totalCosts = totalLaborCost + totalExpensesCost;
+    const totalPaid = periodPayments.reduce((acc, p) => acc + p.amount, 0);
+    const netCashflow = totalPaid - totalCosts;
+
+    const workDaysSet = new Set(periodTimesheets.map(t => t.date).filter(Boolean));
+    const activeWorkersSet = new Set(periodTimesheets.map(t => t.workerId).filter(Boolean));
+    const uniqueWorkDays = workDaysSet.size;
+    const avgHoursPerWorkDay = uniqueWorkDays > 0 ? +(totalHours / uniqueWorkDays).toFixed(1) : 0;
+    const avgHourlyRate = totalHours > 0 ? +(totalLaborCost / totalHours).toFixed(2) : 0;
+    const laborSharePct = totalCosts > 0 ? Math.round((totalLaborCost / totalCosts) * 100) : 0;
+    const expensesSharePct = totalCosts > 0 ? 100 - laborSharePct : 0;
+    const cashflowMarginPct = totalPaid > 0 ? Math.round(((totalPaid - totalCosts) / totalPaid) * 100) : null;
+    const avgExpenseAmount = periodExpenses.length > 0 ? +(totalExpensesCost / periodExpenses.length).toFixed(2) : 0;
+    const avgPaymentAmount = periodPayments.length > 0 ? +(totalPaid / periodPayments.length).toFixed(2) : 0;
+
+    const calcDeltaPct = (curr, prev) => {
+      if (!prevStartDate) return null;
+      if (prev === 0 && curr === 0) return 0;
+      if (prev === 0) return null;
+      return Math.round(((curr - prev) / Math.abs(prev)) * 100);
+    };
+
+    // Analisi per Cantiere (sui cantieri inclusi)
+    let portfolioQuoteTotal = 0;
+    let portfolioCumulativePaid = 0;
+    let portfolioBalanceDue = 0;
+    let portfolioCumulativeCost = 0;
+    let activeSitesInPeriodCount = 0;
+
+    const siteRows = includedSites.map(site => {
+      const client = clients.find(c => c.id === site.clientId);
+      const fullCost = this.getSiteCost(site.id);
+      const sTs = periodTimesheets.filter(t => t.siteId === site.id);
+      const sExp = periodExpenses.filter(e => e.siteId === site.id);
+      const sPay = periodPayments.filter(p => p.siteId === site.id);
+
+      const hours = sTs.reduce((acc, t) => acc + (parseFloat(t.hours) || 0), 0);
+      const workDays = new Set(sTs.map(t => t.date).filter(Boolean)).size;
+      const laborCost = sTs.reduce((acc, t) => acc + (parseFloat(t.total) || 0), 0);
+      const expensesTotal = sExp.reduce((acc, e) => acc + (parseFloat(e.amount) || 0), 0);
+      const totalPeriodCost = laborCost + expensesTotal;
+      const periodPaid = sPay.reduce((acc, p) => acc + p.amount, 0);
+      const periodNetFlow = periodPaid - totalPeriodCost;
+
+      const hadActivity = hours > 0 || expensesTotal > 0 || periodPaid > 0;
+      if (hadActivity) activeSitesInPeriodCount++;
+
+      portfolioQuoteTotal += fullCost.quoteAmount;
+      portfolioCumulativePaid += fullCost.paymentsTotal;
+      portfolioBalanceDue += fullCost.balanceRemaining;
+      portfolioCumulativeCost += fullCost.totalCost;
+
+      return {
+        id: site.id,
+        code: site.code || '',
+        name: site.name || '',
+        address: site.address || '',
+        clientId: site.clientId || '',
+        clientName: client ? client.name : 'Privato / N/D',
+        status: site.status || 'in_corso',
+        startDate: site.startDate || '',
+        endDate: site.endDate || '',
+        hours,
+        workDays,
+        laborCost,
+        expensesTotal,
+        expensesCount: sExp.length,
+        totalPeriodCost,
+        periodPaid,
+        periodPaymentsCount: sPay.length,
+        periodNetFlow,
+        hadActivity,
+        shareOfPeriodCostsPct: totalCosts > 0 ? Math.round((totalPeriodCost / totalCosts) * 100) : 0,
+        shareOfPeriodHoursPct: totalHours > 0 ? Math.round((hours / totalHours) * 100) : 0,
+        quoteAmount: fullCost.quoteAmount,
+        cumulativePaid: fullCost.paymentsTotal,
+        balanceRemaining: fullCost.balanceRemaining,
+        cumulativeCost: fullCost.totalCost,
+        cumulativeProfit: fullCost.profit,
+        cumulativeMarginPct: fullCost.profitMargin,
+        costBudgetUsage: fullCost.costBudgetUsage,
+        percentPaid: fullCost.quoteAmount > 0 ? Math.round((fullCost.paymentsTotal / fullCost.quoteAmount) * 100) : 0
+      };
+    });
+
+    // Eventuale riga per spese/ore non assegnate a nessun cantiere
+    const unassignedTs = periodTimesheets.filter(t => !t.siteId);
+    const unassignedExp = periodExpenses.filter(e => !e.siteId);
+    if (includeUnassigned && (unassignedTs.length > 0 || unassignedExp.length > 0)) {
+      const uHours = unassignedTs.reduce((acc, t) => acc + (parseFloat(t.hours) || 0), 0);
+      const uLabor = unassignedTs.reduce((acc, t) => acc + (parseFloat(t.total) || 0), 0);
+      const uExp = unassignedExp.reduce((acc, e) => acc + (parseFloat(e.amount) || 0), 0);
+      const uTotalCost = uLabor + uExp;
+      siteRows.push({
+        id: '__unassigned__',
+        code: 'GEN',
+        name: 'Spese Generali / Non Assegnate',
+        address: '',
+        clientId: '',
+        clientName: 'Sede / Magazzino',
+        status: 'in_corso',
+        startDate: '',
+        endDate: '',
+        hours: uHours,
+        workDays: new Set(unassignedTs.map(t => t.date).filter(Boolean)).size,
+        laborCost: uLabor,
+        expensesTotal: uExp,
+        expensesCount: unassignedExp.length,
+        totalPeriodCost: uTotalCost,
+        periodPaid: 0,
+        periodPaymentsCount: 0,
+        periodNetFlow: -uTotalCost,
+        hadActivity: true,
+        shareOfPeriodCostsPct: totalCosts > 0 ? Math.round((uTotalCost / totalCosts) * 100) : 0,
+        shareOfPeriodHoursPct: totalHours > 0 ? Math.round((uHours / totalHours) * 100) : 0,
+        quoteAmount: 0,
+        cumulativePaid: 0,
+        balanceRemaining: 0,
+        cumulativeCost: uTotalCost,
+        cumulativeProfit: 0,
+        cumulativeMarginPct: null,
+        costBudgetUsage: null,
+        percentPaid: 0,
+        isUnassigned: true
+      });
+    }
+
+    // Ordinamento tabella cantieri
+    const siteSort = options.siteSort || 'cost_desc';
+    siteRows.sort((a, b) => {
+      if (siteSort === 'hours_desc') return b.hours - a.hours || b.totalPeriodCost - a.totalPeriodCost;
+      if (siteSort === 'paid_desc') return b.periodPaid - a.periodPaid || b.totalPeriodCost - a.totalPeriodCost;
+      if (siteSort === 'profit_desc') return b.periodNetFlow - a.periodNetFlow;
+      if (siteSort === 'margin_asc') {
+        const ma = a.cumulativeMarginPct !== null ? a.cumulativeMarginPct : 9999;
+        const mb = b.cumulativeMarginPct !== null ? b.cumulativeMarginPct : 9999;
+        return ma - mb;
+      }
+      if (siteSort === 'name_asc') return (a.name || '').localeCompare(b.name || '');
+      return b.totalPeriodCost - a.totalPeriodCost || b.hours - a.hours;
+    });
+
+    // Analisi Manodopera per Operaio
+    const workerMap = new Map();
+    periodTimesheets.forEach(t => {
+      const wId = t.workerId || 'unknown';
+      if (!workerMap.has(wId)) {
+        const w = workers.find(x => x.id === wId);
+        workerMap.set(wId, {
+          id: wId,
+          name: w ? w.name : 'Operaio Rimosso',
+          role: w ? w.role : 'N/D',
+          hourlyRate: w ? (parseFloat(w.hourlyRate) || 0) : (parseFloat(t.hourlyRate) || 0),
+          hours: 0,
+          laborCost: 0,
+          daysSet: new Set(),
+          siteHours: new Map()
+        });
+      }
+      const entry = workerMap.get(wId);
+      const h = parseFloat(t.hours) || 0;
+      const tot = parseFloat(t.total) || 0;
+      entry.hours += h;
+      entry.laborCost += tot;
+      if (t.date) entry.daysSet.add(t.date);
+      const sKey = t.siteId || '__unassigned__';
+      entry.siteHours.set(sKey, (entry.siteHours.get(sKey) || 0) + h);
+    });
+
+    const workerRows = Array.from(workerMap.values()).map(entry => {
+      const workDays = entry.daysSet.size;
+      const topSitesList = Array.from(entry.siteHours.entries())
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 3)
+        .map(([sId, h]) => {
+          if (sId === '__unassigned__') return `Generali (${h}h)`;
+          const s = allSites.find(x => x.id === sId);
+          return `${s ? (s.code || s.name) : 'Cantiere'} (${h}h)`;
+        });
+      return {
+        id: entry.id,
+        name: entry.name,
+        role: entry.role,
+        hourlyRate: entry.hours > 0 ? +(entry.laborCost / entry.hours).toFixed(2) : entry.hourlyRate,
+        hours: +entry.hours.toFixed(2),
+        laborCost: +entry.laborCost.toFixed(2),
+        workDays,
+        avgHoursPerDay: workDays > 0 ? +(entry.hours / workDays).toFixed(1) : 0,
+        shareOfHoursPct: totalHours > 0 ? Math.round((entry.hours / totalHours) * 100) : 0,
+        sitesCount: entry.siteHours.size,
+        topSitesLabel: topSitesList.join(', ')
+      };
+    }).sort((a, b) => b.hours - a.hours);
+
+    // Analisi Spese per Categoria
+    const catMap = new Map();
+    periodExpenses.forEach(e => {
+      const cat = e.category || 'Altro / Non Categorizzato';
+      if (!catMap.has(cat)) {
+        catMap.set(cat, { category: cat, count: 0, total: 0, maxItem: null });
+      }
+      const cEntry = catMap.get(cat);
+      const amt = parseFloat(e.amount) || 0;
+      cEntry.count += 1;
+      cEntry.total += amt;
+      if (!cEntry.maxItem || amt > cEntry.maxItem.amount) {
+        cEntry.maxItem = { amount: amt, description: e.description || e.docNumber || cat };
+      }
+    });
+
+    const categoryRows = Array.from(catMap.values()).map(c => ({
+      category: c.category,
+      count: c.count,
+      total: +c.total.toFixed(2),
+      avgAmount: c.count > 0 ? +(c.total / c.count).toFixed(2) : 0,
+      sharePct: totalExpensesCost > 0 ? Math.round((c.total / totalExpensesCost) * 100) : 0,
+      topExpenseNote: c.maxItem ? `${c.maxItem.description}` : ''
+    })).sort((a, b) => b.total - a.total);
+
+    // Preventivi emessi/validi nel periodo
+    const periodQuotes = allQuotes.filter(q => {
+      if (!inRange(q.date, startDate, endDate)) return false;
+      if (q.siteId && !isItemSiteAllowed(q.siteId)) return false;
+      if (clientFilter !== 'all' && q.clientId && q.clientId !== clientFilter) return false;
+      return true;
+    }).map(q => {
+      const totals = calcQuoteTotals(q);
+      return { ...q, computedTotals: totals };
+    });
+
+    const quotesIssuedCount = periodQuotes.length;
+    const quotesIssuedValue = periodQuotes.reduce((acc, q) => acc + (q.computedTotals.grandTotal || 0), 0);
+    const quotesAccepted = periodQuotes.filter(q => q.status === 'accepted');
+    const quotesAcceptedCount = quotesAccepted.length;
+    const quotesAcceptedValue = quotesAccepted.reduce((acc, q) => acc + (q.computedTotals.grandTotal || 0), 0);
+
+    // Timeline (Settimanale o Mensile a seconda della durata)
+    const timeline = [];
+    const spanDays = periodType === 'all' ? 366 : diffDaysInclusive(startDate, endDate);
+    if (spanDays <= 45) {
+      // Bucket settimanali all'interno del periodo (Sett. 1: gg 1-7, Sett. 2: 8-14, ecc., oppure blocchi da 7gg da startDate)
+      let cursor = startDate;
+      let weekIdx = 1;
+      while (cursor <= endDate && weekIdx <= 7) {
+        const blockEndCandidate = shiftIsoDays(cursor, 6);
+        const blockEnd = blockEndCandidate > endDate ? endDate : blockEndCandidate;
+        const pStart = parseIso(cursor);
+        const pEnd = parseIso(blockEnd);
+        const label = pStart && pEnd
+          ? `S${weekIdx} (${pad(pStart.d)}–${pad(pEnd.d)} ${shortMonths[pEnd.m - 1]})`
+          : `Sett. ${weekIdx}`;
+
+        const wTs = periodTimesheets.filter(t => t.date >= cursor && t.date <= blockEnd);
+        const wExp = periodExpenses.filter(e => e.date >= cursor && e.date <= blockEnd);
+        const wPay = periodPayments.filter(p => p.date >= cursor && p.date <= blockEnd);
+
+        const h = wTs.reduce((acc, t) => acc + (parseFloat(t.hours) || 0), 0);
+        const lCost = wTs.reduce((acc, t) => acc + (parseFloat(t.total) || 0), 0);
+        const eCost = wExp.reduce((acc, e) => acc + (parseFloat(e.amount) || 0), 0);
+        const paid = wPay.reduce((acc, p) => acc + p.amount, 0);
+
+        timeline.push({
+          label,
+          start: cursor,
+          end: blockEnd,
+          hours: +h.toFixed(1),
+          laborCost: +lCost.toFixed(2),
+          expensesCost: +eCost.toFixed(2),
+          totalCost: +(lCost + eCost).toFixed(2),
+          paid: +paid.toFixed(2)
+        });
+
+        cursor = shiftIsoDays(blockEnd, 1);
+        weekIdx++;
+      }
+    } else {
+      // Bucket mensili (per trimestre / anno / storico)
+      const bucketMap = new Map();
+      const addMonthBucket = (ym) => {
+        if (!ym) return null;
+        if (!bucketMap.has(ym)) {
+          const [yStr, mStr] = ym.split('-');
+          const mNum = parseInt(mStr, 10);
+          bucketMap.set(ym, {
+            ym,
+            label: `${shortMonths[(mNum || 1) - 1]} ${yStr ? yStr.slice(2) : ''}`,
+            hours: 0,
+            laborCost: 0,
+            expensesCost: 0,
+            totalCost: 0,
+            paid: 0
+          });
+        }
+        return bucketMap.get(ym);
+      };
+
+      periodTimesheets.forEach(t => {
+        const b = addMonthBucket((t.date || '').slice(0, 7));
+        if (b) {
+          b.hours += parseFloat(t.hours) || 0;
+          const lc = parseFloat(t.total) || 0;
+          b.laborCost += lc;
+          b.totalCost += lc;
+        }
+      });
+      periodExpenses.forEach(e => {
+        const b = addMonthBucket((e.date || '').slice(0, 7));
+        if (b) {
+          const ec = parseFloat(e.amount) || 0;
+          b.expensesCost += ec;
+          b.totalCost += ec;
+        }
+      });
+      periodPayments.forEach(p => {
+        const b = addMonthBucket((p.date || '').slice(0, 7));
+        if (b) b.paid += p.amount;
+      });
+
+      Array.from(bucketMap.values())
+        .sort((a, b) => a.ym.localeCompare(b.ym))
+        .forEach(b => {
+          b.hours = +b.hours.toFixed(1);
+          b.laborCost = +b.laborCost.toFixed(2);
+          b.expensesCost = +b.expensesCost.toFixed(2);
+          b.totalCost = +b.totalCost.toFixed(2);
+          b.paid = +b.paid.toFixed(2);
+          timeline.push(b);
+        });
+    }
+
+    // Allerte e Highlights automatici per presentazione aziendale
+    const sitesAtRisk = siteRows
+      .filter(s => !s.isUnassigned && s.quoteAmount > 0 && (s.cumulativeProfit < 0 || (s.costBudgetUsage !== null && s.costBudgetUsage >= 85)));
+    const sitesWithPendingBalance = siteRows
+      .filter(s => !s.isUnassigned && s.quoteAmount > 0 && s.balanceRemaining > 0)
+      .sort((a, b) => {
+        const aDone = a.status === 'completato';
+        const bDone = b.status === 'completato';
+        if (aDone !== bDone) return aDone ? -1 : 1;
+        return b.balanceRemaining - a.balanceRemaining;
+      });
+
+    const insights = [];
+    if (siteRows.length > 0 && siteRows[0].totalPeriodCost > 0) {
+      const topSite = [...siteRows].sort((a, b) => b.totalPeriodCost - a.totalPeriodCost)[0];
+      insights.push(`Cantiere con maggior assorbimento costi nel periodo: ${topSite.code ? topSite.code + ' - ' : ''}${topSite.name} (${topSite.shareOfPeriodCostsPct}% dei costi totali).`);
+    }
+    if (workerRows.length > 0) {
+      const topW = workerRows[0];
+      insights.push(`Risorsa con maggiore impiego orario: ${topW.name} (${topW.hours}h su ${topW.workDays} giorni lavorativi, ${topW.shareOfHoursPct}% del monte ore).`);
+    }
+    if (categoryRows.length > 0) {
+      const topCat = categoryRows[0];
+      insights.push(`Voce di spesa principale: ${topCat.category} (${topCat.sharePct}% delle spese materiali/servizi, su ${topCat.count} documenti).`);
+    }
+    if (sitesWithPendingBalance.length > 0) {
+      const completedPending = sitesWithPendingBalance.filter(s => s.status === 'completato');
+      if (completedPending.length > 0) {
+        insights.push(`Attenzione crediti: ${completedPending.length} cantieri completati hanno ancora saldi residui da incassare.`);
+      }
+    }
+    if (sitesAtRisk.length > 0) {
+      insights.push(`Controllo marginalità: ${sitesAtRisk.length} cantieri inclusi hanno superato l'85% del budget preventivo.`);
+    }
+
+    const detailedExpenses = [...periodExpenses]
+      .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (parseFloat(b.amount) || 0) - (parseFloat(a.amount) || 0))
+      .map(e => {
+        const s = allSites.find(x => x.id === e.siteId);
+        return {
+          ...e,
+          amount: parseFloat(e.amount) || 0,
+          siteLabel: s ? `${s.code} - ${s.name}` : 'Generale / Sede'
+        };
+      });
+
+    return {
+      options: {
+        periodType,
+        startDate,
+        endDate,
+        periodLabel,
+        prevStartDate,
+        prevEndDate,
+        prevPeriodLabel,
+        excludedSiteIds: Array.from(excludedSet),
+        siteStatusFilter,
+        clientFilter,
+        workerFilter,
+        categoryFilter,
+        includeUnassigned
+      },
+      sitesMeta: {
+        totalCount: allSites.length,
+        includedCount: includedSites.length,
+        excludedCount: excludedSites.length,
+        includedSites,
+        excludedSites,
+        activeInPeriodCount: activeSitesInPeriodCount
+      },
+      summary: {
+        totalHours: +totalHours.toFixed(2),
+        uniqueWorkDays,
+        avgHoursPerWorkDay,
+        activeWorkersCount: activeWorkersSet.size,
+        avgHourlyRate,
+        totalLaborCost: +totalLaborCost.toFixed(2),
+        totalExpensesCost: +totalExpensesCost.toFixed(2),
+        totalCosts: +totalCosts.toFixed(2),
+        laborSharePct,
+        expensesSharePct,
+        expensesCount: periodExpenses.length,
+        avgExpenseAmount,
+        totalPaid: +totalPaid.toFixed(2),
+        paymentsCount: periodPayments.length,
+        avgPaymentAmount,
+        netCashflow: +netCashflow.toFixed(2),
+        cashflowMarginPct,
+        portfolioQuoteTotal: +portfolioQuoteTotal.toFixed(2),
+        portfolioCumulativePaid: +portfolioCumulativePaid.toFixed(2),
+        portfolioBalanceDue: +portfolioBalanceDue.toFixed(2),
+        portfolioCumulativeCost: +portfolioCumulativeCost.toFixed(2),
+        portfolioEstimatedProfit: +(portfolioQuoteTotal - portfolioCumulativeCost).toFixed(2),
+        portfolioAvgMarginPct: portfolioQuoteTotal > 0 ? Math.round(((portfolioQuoteTotal - portfolioCumulativeCost) / portfolioQuoteTotal) * 100) : null,
+        quotesIssuedCount,
+        quotesIssuedValue: +quotesIssuedValue.toFixed(2),
+        quotesAcceptedCount,
+        quotesAcceptedValue: +quotesAcceptedValue.toFixed(2),
+        prevTotals: {
+          hours: +prevHours.toFixed(2),
+          laborCost: +prevLaborCost.toFixed(2),
+          expensesCost: +prevExpensesCost.toFixed(2),
+          totalCosts: +prevTotalCosts.toFixed(2),
+          paid: +prevPaid.toFixed(2),
+          netCashflow: +prevNetCashflow.toFixed(2)
+        },
+        deltas: {
+          hoursPct: calcDeltaPct(totalHours, prevHours),
+          costsPct: calcDeltaPct(totalCosts, prevTotalCosts),
+          paidPct: calcDeltaPct(totalPaid, prevPaid),
+          netPct: calcDeltaPct(netCashflow, prevNetCashflow)
+        }
+      },
+      siteRows,
+      workerRows,
+      categoryRows,
+      timeline,
+      periodPayments,
+      detailedExpenses,
+      periodQuotes,
+      sitesAtRisk,
+      sitesWithPendingBalance,
+      insights
+    };
+  }
 }
 
 export const store = new StateStore();

@@ -21,7 +21,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="assets/logo.png?v=7">
   <link rel="icon" type="image/png" href="assets/logo.png?v=7">
 
-  <link rel="stylesheet" href="css/styles.css?v=37">
+  <link rel="stylesheet" href="css/styles.css?v=38">
 </head>
 <body>
 
@@ -106,6 +106,9 @@
         </button>
         <button type="button" class="period-btn" data-period="all" onclick="app.setDashboardPeriod('all')">
           Tutto lo Storico
+        </button>
+        <button type="button" class="period-btn" onclick="app.openNovemberReport()" style="margin-inline-start:auto; border-color:rgba(56,189,248,0.35); color:#38bdf8;" title="Apri la pagina di Report Direzionale & PDF">
+          📊 Report Novembre / PDF
         </button>
       </div>
 
@@ -1347,6 +1350,233 @@
       </div>
     </section>
 
+    <!-- ======================================================================
+         VIEW 8: REPORT & ANALISI DIREZIONALE (PRESENTAZIONI & EXPORT PDF)
+         ====================================================================== -->
+    <section id="view-reports" class="view-section">
+      <!-- Header Principale Report -->
+      <div class="section-toolbar">
+        <div class="section-title-toggle" onclick="app.toggleFilterPanel('reports')" title="Mostra o nascondi pannello filtri e configurazione report">
+          <div>
+            <h2 style="margin:0; font-size:1.35rem; font-weight:800; letter-spacing:-0.02em; display:flex; align-items:center; gap:8px;">
+              Report & Analisi Aziendale
+              <span id="toggle-filter-reports" class="title-filter-toggle active" aria-label="Mostra/Nascondi filtri report">
+                <svg viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+              </span>
+            </h2>
+            <div id="report-header-subtitle" style="font-size:0.78rem; color:var(--text-muted); margin-top:2px;">
+              Analisi dettagliata per periodo, cantieri, manodopera e flussi finanziari
+            </div>
+          </div>
+        </div>
+        <div class="toolbar-actions">
+          <button type="button" class="btn btn-secondary" onclick="app.previewReport()" title="Anteprima impaginata formato A4">
+            <svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            Anteprima A4
+          </button>
+          <button type="button" class="btn btn-primary" onclick="app.printReport()" style="background:linear-gradient(135deg, #0284c7, #38bdf8);" title="Esporta il report completo in PDF">
+            <svg viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+            Esporta PDF
+          </button>
+        </div>
+      </div>
+
+      <!-- Pannello Configurazione & Filtri Report (Collassabile, salvato in localStorage) -->
+      <div id="filter-panel-reports" class="page-filter-panel" style="margin-bottom:18px;">
+        <div class="reports-config-box">
+          <!-- Blocco 1: Periodo Temporale -->
+          <div class="reports-config-section">
+            <div class="reports-config-label">
+              <span>1. Periodo di Analisi</span>
+              <span id="rep-period-range-badge" class="item-badge badge-amber" style="font-size:0.7rem;">01/11/2026 – 30/11/2026</span>
+            </div>
+
+            <div class="filter-chips-scroll" style="margin-bottom:10px;">
+              <button type="button" class="filter-chip active" data-rep-period="last_month" onclick="app.setReportPeriod('last_month')">
+                <span id="rep-btn-last-month-label">Mese Scorso</span>
+              </button>
+              <button type="button" class="filter-chip" data-rep-period="current_month" onclick="app.setReportPeriod('current_month')">
+                Mese Corrente
+              </button>
+              <button type="button" class="filter-chip" data-rep-period="quarter" onclick="app.setReportPeriod('quarter')">
+                Ultimo Trimestre
+              </button>
+              <button type="button" class="filter-chip" data-rep-period="year" onclick="app.setReportPeriod('year')">
+                Anno Corrente
+              </button>
+              <button type="button" class="filter-chip" data-rep-period="all" onclick="app.setReportPeriod('all')">
+                Tutto lo Storico
+              </button>
+              <button type="button" class="filter-chip" data-rep-period="custom_month" onclick="app.setReportPeriod('custom_month')">
+                Scegli Mese
+              </button>
+              <button type="button" class="filter-chip" data-rep-period="custom_range" onclick="app.setReportPeriod('custom_range')">
+                Intervallo Date
+              </button>
+            </div>
+
+            <!-- Controlli Mese Specifico / Intervallo Date Custom -->
+            <div class="reports-date-controls">
+              <div id="rep-custom-month-wrap" class="sites-filter-col" style="display:none;">
+                <label for="rep-month-picker">Seleziona Mese</label>
+                <input type="month" id="rep-month-picker" class="form-input" style="min-height:36px; padding:4px 10px; font-size:0.82rem;" onchange="app.setReportCustomMonth(this.value)">
+              </div>
+              <div id="rep-custom-range-wrap" class="reports-range-inputs" style="display:none;">
+                <div class="sites-filter-col">
+                  <label for="rep-date-from">Data Inizio</label>
+                  <input type="date" id="rep-date-from" class="form-input" style="min-height:36px; padding:4px 10px; font-size:0.82rem;" onchange="app.setReportCustomRange()">
+                </div>
+                <div class="sites-filter-col">
+                  <label for="rep-date-to">Data Fine</label>
+                  <input type="date" id="rep-date-to" class="form-input" style="min-height:36px; padding:4px 10px; font-size:0.82rem;" onchange="app.setReportCustomRange()">
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Blocco 2: Inclusione / Esclusione Cantieri -->
+          <div class="reports-config-section">
+            <div class="reports-config-label">
+              <span>2. Includi / Escludi Cantieri (<span id="rep-sites-included-count">0</span> inclusi su <span id="rep-sites-total-count">0</span>)</span>
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="app.setReportSiteBulkAction('include_all')" style="min-height:26px; padding:0 8px; font-size:0.72rem;">
+                  Includi Tutti
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="app.setReportSiteBulkAction('only_active')" style="min-height:26px; padding:0 8px; font-size:0.72rem;">
+                  Solo In Corso
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="app.setReportSiteBulkAction('exclude_completed')" style="min-height:26px; padding:0 8px; font-size:0.72rem;">
+                  Escludi Completati
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="app.setReportSiteBulkAction('exclude_all')" style="min-height:26px; padding:0 8px; font-size:0.72rem; color:#fb7185;">
+                  Deseleziona Tutti
+                </button>
+              </div>
+            </div>
+
+            <div style="font-size:0.74rem; color:var(--text-dim); margin-bottom:8px;">
+              Tocca un cantiere per <strong style="color:#fff;">escluderlo o reincluderlo</strong> istantaneamente dal report e dal PDF:
+            </div>
+
+            <div id="report-sites-checklist" class="report-sites-checklist"></div>
+
+            <label class="report-checkbox-inline" style="margin-top:8px;">
+              <input type="checkbox" id="rep-include-unassigned" checked onchange="app.setReportIncludeUnassigned(this.checked)">
+              <span>Includi spese e ore generali non associate a uno specifico cantiere</span>
+            </label>
+          </div>
+
+          <!-- Blocco 3: Filtri Incrociati & Ordinamento -->
+          <div class="reports-config-section">
+            <div class="reports-config-label">
+              <span>3. Filtri Avanzati & Ordinamento</span>
+            </div>
+            <div class="sites-filter-grid">
+              <div class="sites-filter-col">
+                <label for="rep-filter-status">Stato Cantiere</label>
+                <select id="rep-filter-status" class="form-select" style="min-height:36px; padding:4px 8px; font-size:0.8rem;" onchange="app.setReportFilter('siteStatus', this.value)">
+                  <option value="all">Tutti gli stati</option>
+                  <option value="in_corso">Solo In Corso</option>
+                  <option value="sospeso">Solo Sospesi</option>
+                  <option value="completato">Solo Completati</option>
+                </select>
+              </div>
+
+              <div class="sites-filter-col">
+                <label for="rep-filter-client">Cliente</label>
+                <select id="rep-filter-client" class="form-select" style="min-height:36px; padding:4px 8px; font-size:0.8rem;" onchange="app.setReportFilter('clientId', this.value)">
+                  <option value="all">Tutti i clienti</option>
+                </select>
+              </div>
+
+              <div class="sites-filter-col">
+                <label for="rep-filter-worker">Operaio / Risorsa</label>
+                <select id="rep-filter-worker" class="form-select" style="min-height:36px; padding:4px 8px; font-size:0.8rem;" onchange="app.setReportFilter('workerId', this.value)">
+                  <option value="all">Tutti gli operai</option>
+                </select>
+              </div>
+
+              <div class="sites-filter-col">
+                <label for="rep-filter-category">Categoria Spesa</label>
+                <select id="rep-filter-category" class="form-select" style="min-height:36px; padding:4px 8px; font-size:0.8rem;" onchange="app.setReportFilter('expenseCategory', this.value)">
+                  <option value="all">Tutte le categorie</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="sites-filter-grid" style="margin-top:10px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));">
+              <div class="sites-filter-col">
+                <label for="rep-site-sort">Ordina Tabella Cantieri</label>
+                <select id="rep-site-sort" class="form-select" style="min-height:36px; padding:4px 8px; font-size:0.8rem;" onchange="app.setReportFilter('siteSort', this.value)">
+                  <option value="cost_desc">Costo Periodo (€ decrescente)</option>
+                  <option value="hours_desc">Ore Lavorate (decrescente)</option>
+                  <option value="paid_desc">Incassi Periodo (€ decrescente)</option>
+                  <option value="profit_desc">Flusso Netto Periodo (migliore)</option>
+                  <option value="margin_asc">Margine Cumulativo (più critico)</option>
+                  <option value="name_asc">Nome Cantiere (A - Z)</option>
+                </select>
+              </div>
+
+              <div class="sites-filter-col">
+                <label for="rep-custom-title">Titolo Personalizzato Report / PDF</label>
+                <input type="text" id="rep-custom-title" class="form-input" style="min-height:36px; padding:4px 10px; font-size:0.82rem;" placeholder="Es. Report Direzionale Andamento Aziendale" oninput="app.setReportTextMeta('customTitle', this.value)">
+              </div>
+            </div>
+          </div>
+
+          <!-- Blocco 4: Sezioni da Includere & Note Direzionali -->
+          <div class="reports-config-section" style="border-bottom:none; padding-bottom:0;">
+            <div class="reports-config-label">
+              <span>4. Sezioni da Mostrare nella Presentazione & PDF</span>
+            </div>
+            <div class="report-sections-toggles">
+              <label class="report-checkbox-inline">
+                <input type="checkbox" id="rep-sec-kpis" checked onchange="app.setReportSectionToggle('showKpis', this.checked)">
+                <span>Riepilogo KPI & Confronto</span>
+              </label>
+              <label class="report-checkbox-inline">
+                <input type="checkbox" id="rep-sec-charts" checked onchange="app.setReportSectionToggle('showCharts', this.checked)">
+                <span>Grafici Andamento & Categorie</span>
+              </label>
+              <label class="report-checkbox-inline">
+                <input type="checkbox" id="rep-sec-sites" checked onchange="app.setReportSectionToggle('showSites', this.checked)">
+                <span>Tabella Dettaglio Cantieri</span>
+              </label>
+              <label class="report-checkbox-inline">
+                <input type="checkbox" id="rep-sec-workers" checked onchange="app.setReportSectionToggle('showWorkers', this.checked)">
+                <span>Manodopera & Ore Operai</span>
+              </label>
+              <label class="report-checkbox-inline">
+                <input type="checkbox" id="rep-sec-expenses" checked onchange="app.setReportSectionToggle('showExpenses', this.checked)">
+                <span>Categorie Spese & Registro Movimenti</span>
+              </label>
+              <label class="report-checkbox-inline">
+                <input type="checkbox" id="rep-sec-finance" checked onchange="app.setReportSectionToggle('showFinance', this.checked)">
+                <span>Incassi, Crediti & Preventivi</span>
+              </label>
+            </div>
+
+            <div class="form-group" style="margin-top:10px; margin-bottom:8px;">
+              <label class="form-label" for="rep-executive-notes" style="font-size:0.74rem;">Note & Commento di Presentazione (incluso in cima al Report e PDF)</label>
+              <textarea id="rep-executive-notes" class="form-textarea" rows="2" placeholder="Inserisci eventuali osservazioni per i soci o per la direzione (es. ritardi consegne materiali, chiusura SAL Villa Monza, obiettivi dicembre)..." oninput="app.setReportTextMeta('executiveNotes', this.value)"></textarea>
+            </div>
+
+            <div class="sites-filter-reset-wrap">
+              <span id="rep-active-filters-summary" style="font-size:0.75rem; color:var(--text-muted);">
+                Filtri pronti
+              </span>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="app.resetReportFilters()" style="min-height:28px; padding:0 10px; font-size:0.75rem;">
+                Ripristina Default (Mese Scorso)
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Contenuto Dinamico Live del Report -->
+      <div id="report-live-container" class="report-live-container"></div>
+    </section>
+
   </main>
 
   <!-- ========================================================================
@@ -2000,6 +2230,31 @@
 
   <!-- CONTAINER DOCUMENTO DI STAMPA VETTORIALE (ATTIVATO DA WINDOW.PRINT) -->
   <div id="quote-print-document"></div>
+  <div id="report-print-document"></div>
+
+  <!-- MODAL: ANTEPRIMA STAMPA / PDF REPORT DIREZIONALE (APPLE SHEET) -->
+  <div id="modal-report-preview" class="modal-backdrop">
+    <div class="modal-quote-preview-sheet" style="width:960px;">
+      <div class="modal-header" style="padding:14px 20px; background:var(--bg-surface); border-bottom:1px solid var(--border-subtle); display:flex; justify-content:space-between; align-items:center;">
+        <div>
+          <h3 id="modal-report-preview-title" style="margin:0; font-size:1.05rem; font-weight:800; color:#fff;">Anteprima Report Aziendale</h3>
+          <span style="font-size:0.74rem; color:var(--text-muted);">Layout presentazione A4 pronto per stampa o salvataggio PDF</span>
+        </div>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <button type="button" id="btn-report-preview-print" class="btn btn-primary btn-sm" style="background:linear-gradient(135deg, #0284c7, #38bdf8);" onclick="app.closeModal('modal-report-preview'); app.printReport();">
+            <svg viewBox="0 0 24 24" width="16" height="16"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+            Stampa / Salva PDF
+          </button>
+          <button type="button" class="btn-icon" onclick="app.closeModal('modal-report-preview')">
+            <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="quote-preview-scroll-container">
+        <div id="report-preview-paper" class="quote-preview-paper report-preview-paper"></div>
+      </div>
+    </div>
+  </div>
 
   <!-- ========================================================================
        SIDEBAR DRAWER (Destra)
@@ -2036,6 +2291,11 @@
         <button type="button" class="sidebar-link active" data-sidebar-tab="home" onclick="app.switchTab('home'); app.closeSidebar();">
           <svg viewBox="0 0 24 24"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
           <span>Home</span>
+        </button>
+
+        <button type="button" class="sidebar-link" data-sidebar-tab="reports" onclick="app.switchTab('reports'); app.closeSidebar();">
+          <svg viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+          <span>Report & Analisi</span>
         </button>
 
         <button type="button" class="sidebar-link" data-sidebar-tab="quotes" onclick="app.switchTab('quotes'); app.closeSidebar();">
@@ -2087,6 +2347,6 @@
   <div id="toast-container" class="toast-container"></div>
 
   <!-- Core App Scripts (ES Modules) -->
-  <script type="module" src="js/app.js?v=45"></script>
+  <script type="module" src="js/app.js?v=46"></script>
 </body>
 </html>
