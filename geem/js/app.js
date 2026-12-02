@@ -511,6 +511,29 @@ class GeemApp {
       autoplay: true,
       timerId: null
     };
+
+    // Modulo Promemoria, Agenda & Calendari (.ics / Google Calendar)
+    this.editingReminderId = null;
+    this.reminderCalMonthOffset = 0;
+    this.reminderFilters = {
+      status: 'pending', // 'pending' | 'overdue' | 'today' | 'upcoming' | 'done' | 'all'
+      category: 'all',
+      priority: 'all',
+      siteId: 'all',
+      search: '',
+      selectedDate: ''
+    };
+    try {
+      if (typeof localStorage !== 'undefined') {
+        const savedRem = localStorage.getItem('geem_reminders_filters');
+        if (savedRem) {
+          const parsed = JSON.parse(savedRem);
+          if (parsed && typeof parsed === 'object') {
+            this.reminderFilters = { ...this.reminderFilters, ...parsed };
+          }
+        }
+      }
+    } catch (e) {}
   }
 
   init() {
@@ -583,7 +606,7 @@ class GeemApp {
   }
 
   initRouting() {
-    const validTabs = ['home', 'hours', 'expenses', 'sites', 'people', 'places', 'quotes', 'reports', 'admin'];
+    const validTabs = ['home', 'hours', 'expenses', 'sites', 'people', 'places', 'quotes', 'reports', 'reminders', 'admin'];
     const getHashTab = () => {
       if (typeof window === 'undefined' || !window.location || !window.location.hash) return '';
       return window.location.hash.replace(/^#/, '').trim();
@@ -694,7 +717,7 @@ class GeemApp {
   }
 
   switchTab(tabId, updateHash = true) {
-    const validTabs = ['home', 'hours', 'expenses', 'sites', 'people', 'places', 'quotes', 'reports', 'admin'];
+    const validTabs = ['home', 'hours', 'expenses', 'sites', 'people', 'places', 'quotes', 'reports', 'reminders', 'admin'];
     if (!validTabs.includes(tabId)) {
       tabId = 'home';
     }
@@ -733,6 +756,8 @@ class GeemApp {
       this.renderQuotes();
     } else if (tabId === 'reports') {
       this.renderReports();
+    } else if (tabId === 'reminders') {
+      this.renderReminders();
     }
 
     if (typeof window !== 'undefined' && window.scrollTo) {
@@ -920,6 +945,8 @@ class GeemApp {
     this.renderPlaces();
     this.renderQuotes();
     this.renderReports();
+    this.renderHomeReminders();
+    this.renderReminders();
   }
 
   renderSyncStatus() {
@@ -1348,6 +1375,42 @@ class GeemApp {
       repCat.innerHTML = '<option value="all">Tutte le categorie</option>' +
         Array.from(usedCats).map(c => `<option value="${escapeHTML(c)}">${escapeHTML(c)}</option>`).join('');
       repCat.value = current || 'all';
+    }
+
+    // Select filtri & modal Promemoria
+    const remFilterSite = document.getElementById('rem-filter-site');
+    if (remFilterSite) {
+      const current = this.reminderFilters ? this.reminderFilters.siteId : 'all';
+      remFilterSite.innerHTML = '<option value="all">Tutti i cantieri</option>' +
+        sites.map(s => `<option value="${s.id}">${escapeHTML(s.code)} - ${escapeHTML(s.name)}</option>`).join('');
+      remFilterSite.value = current || 'all';
+    }
+
+    const remSite = document.getElementById('rem-site');
+    if (remSite) {
+      const current = remSite.value;
+      remSite.innerHTML = '<option value="">-- Nessun cantiere --</option>' +
+        sites.map(s => `<option value="${s.id}">${escapeHTML(s.code)} - ${escapeHTML(s.name)}</option>`).join('');
+      if (current) remSite.value = current;
+    }
+
+    const remContact = document.getElementById('rem-contact');
+    if (remContact) {
+      const current = remContact.value;
+      const peopleList = store.getAllPeople ? store.getAllPeople() : (store.data.people || []);
+      let opts = '<option value="">-- Seleziona contatto o scrivi sotto --</option>';
+      clients.forEach(c => {
+        opts += `<option value="client_${c.id}" data-name="${escapeHTML(c.name)}" data-phone="${escapeHTML(c.phone || '')}">${escapeHTML(c.name)} (Cliente)</option>`;
+      });
+      peopleList.forEach(p => {
+        if (p.source === 'client' || p.source === 'worker') return;
+        opts += `<option value="person_${p.id}" data-name="${escapeHTML(p.name)}" data-phone="${escapeHTML(p.phone || '')}">${escapeHTML(p.name)} (${escapeHTML(p.role || p.type || 'Contatto')})</option>`;
+      });
+      (store.data.workers || []).forEach(w => {
+        opts += `<option value="worker_${w.id}" data-name="${escapeHTML(w.name)}" data-phone="${escapeHTML(w.phone || '')}">${escapeHTML(w.name)} (${escapeHTML(w.role || 'Operaio')})</option>`;
+      });
+      remContact.innerHTML = opts;
+      if (current) remContact.value = current;
     }
   }
 
@@ -7926,6 +7989,622 @@ class GeemApp {
       this.showToast('Disconnesso. Modalità Demo attiva.', 'info');
       this.closeModal('modal-auth');
     }
+  }
+
+  // ==========================================================================
+  // MODULO PROMEMORIA, AGENDA & INTEGRAZIONE APPLE / GOOGLE CALENDAR
+  // ==========================================================================
+  saveReminderFilters() {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('geem_reminders_filters', JSON.stringify(this.reminderFilters));
+      }
+    } catch (e) {}
+  }
+
+  setReminderFilter(key, val) {
+    this.reminderFilters[key] = val || 'all';
+    this.saveReminderFilters();
+    this.renderReminders();
+  }
+
+  setReminderSearch(query) {
+    this.reminderFilters.search = (query || '').trim();
+    const clearBtn = document.getElementById('rem-search-clear');
+    if (clearBtn) clearBtn.style.display = this.reminderFilters.search ? 'block' : 'none';
+    this.saveReminderFilters();
+    this.renderReminders();
+  }
+
+  clearReminderSearch() {
+    this.reminderFilters.search = '';
+    const input = document.getElementById('rem-search-input');
+    const clearBtn = document.getElementById('rem-search-clear');
+    if (input) input.value = '';
+    if (clearBtn) clearBtn.style.display = 'none';
+    this.saveReminderFilters();
+    this.renderReminders();
+  }
+
+  shiftReminderCalMonth(delta) {
+    this.reminderCalMonthOffset = (this.reminderCalMonthOffset || 0) + delta;
+    this.renderReminderCalendar();
+  }
+
+  resetReminderCalToToday() {
+    this.reminderCalMonthOffset = 0;
+    this.reminderFilters.selectedDate = '';
+    this.saveReminderFilters();
+    this.renderReminders();
+  }
+
+  selectReminderDate(dateStr) {
+    if (this.reminderFilters.selectedDate === dateStr) {
+      this.reminderFilters.selectedDate = '';
+    } else {
+      this.reminderFilters.selectedDate = dateStr;
+    }
+    this.saveReminderFilters();
+    this.renderReminders();
+  }
+
+  clearReminderSelectedDate() {
+    this.reminderFilters.selectedDate = '';
+    this.saveReminderFilters();
+    this.renderReminders();
+  }
+
+  openReminderModal(id = null, prefillDate = '') {
+    this.editingReminderId = id;
+    this.populateSelectDropdowns();
+
+    const titleEl = document.getElementById('modal-reminder-title');
+    const form = document.getElementById('form-reminder');
+    if (!form) return;
+
+    const todayStr = new Date().toISOString().split('T')[0];
+
+    if (id) {
+      const rem = (store.getReminders ? store.getReminders() : []).find(r => r.id === id);
+      if (!rem) return;
+      if (titleEl) titleEl.textContent = 'Modifica Promemoria';
+      document.getElementById('rem-title').value = rem.title || '';
+      document.getElementById('rem-category').value = rem.category || 'altro';
+      document.getElementById('rem-priority').value = rem.priority || 'normale';
+      document.getElementById('rem-date').value = rem.date || todayStr;
+      document.getElementById('rem-time').value = rem.time || '09:00';
+      document.getElementById('rem-alarm').value = rem.alarmMinutes !== undefined ? String(rem.alarmMinutes) : '15';
+      document.getElementById('rem-site').value = rem.siteId || '';
+      document.getElementById('rem-contact').value = rem.contactRef || '';
+      document.getElementById('rem-contact-name').value = rem.contactName || '';
+      document.getElementById('rem-contact-phone').value = rem.contactPhone || '';
+      document.getElementById('rem-notes').value = rem.notes || '';
+    } else {
+      if (titleEl) titleEl.textContent = 'Nuovo Promemoria';
+      form.reset();
+      document.getElementById('rem-date').value = prefillDate || todayStr;
+      document.getElementById('rem-time').value = '09:00';
+      document.getElementById('rem-alarm').value = '15';
+    }
+
+    this.openModal('modal-reminder');
+  }
+
+  onReminderContactChange(val) {
+    const sel = document.getElementById('rem-contact');
+    if (!sel) return;
+    const opt = sel.options[sel.selectedIndex];
+    if (!opt || !val) return;
+    const name = opt.getAttribute('data-name') || '';
+    const phone = opt.getAttribute('data-phone') || '';
+    const nameInput = document.getElementById('rem-contact-name');
+    const phoneInput = document.getElementById('rem-contact-phone');
+    if (nameInput && name) nameInput.value = name;
+    if (phoneInput && phone) phoneInput.value = phone;
+  }
+
+  saveReminder(e) {
+    if (e && e.preventDefault) e.preventDefault();
+
+    const payload = {
+      title: document.getElementById('rem-title').value.trim(),
+      category: document.getElementById('rem-category').value,
+      priority: document.getElementById('rem-priority').value,
+      date: document.getElementById('rem-date').value,
+      time: document.getElementById('rem-time').value || '09:00',
+      alarmMinutes: parseInt(document.getElementById('rem-alarm').value, 10),
+      siteId: document.getElementById('rem-site').value,
+      contactRef: document.getElementById('rem-contact').value,
+      contactName: document.getElementById('rem-contact-name').value.trim(),
+      contactPhone: document.getElementById('rem-contact-phone').value.trim(),
+      notes: document.getElementById('rem-notes').value.trim()
+    };
+
+    if (!payload.title || !payload.date) {
+      this.showToast('Inserisci cosa ricordare e la data', 'warning');
+      return;
+    }
+
+    if (this.editingReminderId) {
+      store.updateReminder(this.editingReminderId, payload);
+      this.showToast('Promemoria aggiornato!', 'success');
+    } else {
+      store.addReminder(payload);
+      this.showToast('Promemoria salvato!', 'success');
+    }
+
+    this.closeModal('modal-reminder');
+    this.renderHomeReminders();
+    this.renderReminders();
+  }
+
+  toggleReminderDone(id) {
+    const isNowDone = store.toggleReminderDone(id);
+    this.showToast(isNowDone ? 'Promemoria completato!' : 'Promemoria riaperto', isNowDone ? 'success' : 'info');
+    this.renderHomeReminders();
+    this.renderReminders();
+  }
+
+  deleteReminder(id) {
+    if (confirm('Eliminare definitivamente questo promemoria?')) {
+      store.deleteReminder(id);
+      this.showToast('Promemoria eliminato', 'info');
+      this.renderHomeReminders();
+      this.renderReminders();
+    }
+  }
+
+  // --- GENERAZIONE FILE .ICS (APPLE CALENDAR / UNIVERSALE CON SVEGLIA VALARM) ---
+  escapeICS(str) {
+    if (!str) return '';
+    return String(str)
+      .replace(/\\/g, '\\\\')
+      .replace(/;/g, '\\;')
+      .replace(/,/g, '\\,')
+      .replace(/\r?\n/g, '\\n');
+  }
+
+  formatICSDateTimeLocal(dateStr, timeStr, addMinutes = 0) {
+    const [y, m, d] = (dateStr || new Date().toISOString().split('T')[0]).split('-').map(Number);
+    const [hh, mm] = (timeStr || '09:00').split(':').map(Number);
+    const dt = new Date(y, (m || 1) - 1, d || 1, hh || 9, (mm || 0) + addMinutes, 0);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${dt.getFullYear()}${pad(dt.getMonth() + 1)}${pad(dt.getDate())}T${pad(dt.getHours())}${pad(dt.getMinutes())}00`;
+  }
+
+  buildReminderVEvent(rem) {
+    const site = rem.siteId ? (store.data.sites || []).find(s => s.id === rem.siteId) : null;
+    const catLabels = {
+      chiamata: 'Chiamata',
+      materiale: 'Materiale',
+      sopralluogo: 'Sopralluogo',
+      scadenza: 'Scadenza',
+      altro: 'Promemoria'
+    };
+    const catPrefix = catLabels[rem.category] || 'Promemoria';
+    const dtStart = this.formatICSDateTimeLocal(rem.date, rem.time, 0);
+    const dtEnd = this.formatICSDateTimeLocal(rem.date, rem.time, 30);
+    const nowStamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+
+    const descParts = [];
+    if (site) descParts.push(`Cantiere: ${site.code} - ${site.name}`);
+    if (rem.contactName) descParts.push(`Contatto: ${rem.contactName}${rem.contactPhone ? ` (${rem.contactPhone})` : ''}`);
+    if (rem.notes) descParts.push(`Note: ${rem.notes}`);
+    descParts.push('Creato con GEEM Gestionale Cantieri');
+
+    const location = site && site.address ? site.address : '';
+    const alarmMin = parseInt(rem.alarmMinutes, 10);
+    const hasAlarm = !isNaN(alarmMin) && alarmMin >= 0;
+
+    const alarmBlock = hasAlarm ? [
+      'BEGIN:VALARM',
+      `TRIGGER:-PT${alarmMin}M`,
+      'ACTION:DISPLAY',
+      `DESCRIPTION:${this.escapeICS(`[${catPrefix}] ${rem.title}`)}`,
+      'END:VALARM'
+    ] : [];
+
+    return [
+      'BEGIN:VEVENT',
+      `UID:${rem.id}@geem.cantieri`,
+      `DTSTAMP:${nowStamp}`,
+      `DTSTART:${dtStart}`,
+      `DTEND:${dtEnd}`,
+      `SUMMARY:${this.escapeICS(`[${catPrefix}] ${rem.title}`)}`,
+      `DESCRIPTION:${this.escapeICS(descParts.join('\n'))}`,
+      ...(location ? [`LOCATION:${this.escapeICS(location)}`] : []),
+      'STATUS:CONFIRMED',
+      ...alarmBlock,
+      'END:VEVENT'
+    ].join('\r\n');
+  }
+
+  downloadICSContent(filename, vevents) {
+    const ics = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//GEEM Cantieri//Agenda Promemoria//IT',
+      'CALSCALE:GREGORIAN',
+      'METHOD:PUBLISH',
+      ...vevents,
+      'END:VCALENDAR'
+    ].join('\r\n');
+
+    const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  addToAppleCalendar(id) {
+    const rem = (store.getReminders ? store.getReminders() : []).find(r => r.id === id);
+    if (!rem) return;
+    const vevent = this.buildReminderVEvent(rem);
+    const safeName = (rem.title || 'promemoria').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 32);
+    this.downloadICSContent(`geem-${safeName}.ics`, [vevent]);
+    this.showToast('File calendario .ics pronto: apri per aggiungerlo con sveglia su Apple Calendar!', 'success');
+  }
+
+  exportAllPendingRemindersICS() {
+    const pending = (store.getReminders ? store.getReminders() : []).filter(r => !r.done);
+    if (pending.length === 0) {
+      this.showToast('Nessun promemoria attivo da esportare', 'info');
+      return;
+    }
+    const events = pending.map(r => this.buildReminderVEvent(r));
+    this.downloadICSContent(`geem-agenda-${new Date().toISOString().split('T')[0]}.ics`, events);
+    this.showToast(`Esportati ${pending.length} promemoria in formato .ics`, 'success');
+  }
+
+  getGoogleCalendarUrl(rem) {
+    const site = rem.siteId ? (store.data.sites || []).find(s => s.id === rem.siteId) : null;
+    const dtStart = this.formatICSDateTimeLocal(rem.date, rem.time, 0);
+    const dtEnd = this.formatICSDateTimeLocal(rem.date, rem.time, 30);
+
+    const catLabels = {
+      chiamata: 'Chiamata',
+      materiale: 'Materiale',
+      sopralluogo: 'Sopralluogo',
+      scadenza: 'Scadenza',
+      altro: 'Promemoria'
+    };
+    const text = `[${catLabels[rem.category] || 'Promemoria'}] ${rem.title}`;
+    const detailsParts = [];
+    if (site) detailsParts.push(`Cantiere: ${site.code} - ${site.name}`);
+    if (rem.contactName) detailsParts.push(`Contatto: ${rem.contactName}${rem.contactPhone ? ` (${rem.contactPhone})` : ''}`);
+    if (rem.notes) detailsParts.push(`Note: ${rem.notes}`);
+    const location = site && site.address ? site.address : '';
+
+    const params = new URLSearchParams({
+      action: 'TEMPLATE',
+      text,
+      dates: `${dtStart}/${dtEnd}`,
+      details: detailsParts.join('\n')
+    });
+    if (location) params.set('location', location);
+    return `https://calendar.google.com/calendar/render?${params.toString()}`;
+  }
+
+  // --- NOTIFICHE BROWSER OPZIONALI ---
+  async requestBrowserNotifications() {
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      this.showToast('Notifiche browser non supportate su questo dispositivo. Usa Apple/Google Calendar!', 'info');
+      return;
+    }
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm === 'granted') {
+        this.showToast('Avvisi browser attivati! Riceverai notifiche quando l\'app è aperta.', 'success');
+        new Notification('GEEM Promemoria', { body: 'Avvisi attivi per scadenze e chiamate di oggi.' });
+      } else {
+        this.showToast('Permesso notifiche negato. Usa il tasto Apple/Google Calendar per le sveglie sul telefono.', 'warning');
+      }
+    } catch (e) {
+      this.showToast('Impossibile attivare notifiche browser', 'error');
+    }
+  }
+
+  renderHomeReminders() {
+    const listEl = document.getElementById('home-reminders-list');
+    const badgeEl = document.getElementById('home-reminders-badge');
+    const sidebarBadge = document.getElementById('sidebar-reminders-badge');
+
+    const todayStr = new Date().toISOString().split('T')[0];
+    const all = store.getReminders ? store.getReminders() : [];
+    const dueOrToday = all
+      .filter(r => !r.done && r.date && r.date <= todayStr)
+      .sort((a, b) => `${a.date} ${a.time || ''}`.localeCompare(`${b.date} ${b.time || ''}`));
+
+    if (badgeEl) {
+      badgeEl.textContent = dueOrToday.length;
+      badgeEl.className = `item-badge ${dueOrToday.some(r => r.date < todayStr) ? 'badge-red' : 'badge-amber'}`;
+    }
+
+    if (sidebarBadge) {
+      if (dueOrToday.length > 0) {
+        sidebarBadge.textContent = dueOrToday.length;
+        sidebarBadge.style.display = 'inline-flex';
+      } else {
+        sidebarBadge.style.display = 'none';
+      }
+    }
+
+    if (!listEl) return;
+
+    if (dueOrToday.length === 0) {
+      listEl.innerHTML = `
+        <div style="background:var(--bg-card); border:1px solid var(--border-subtle); border-radius:var(--radius-md); padding:14px 16px; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+          <span style="font-size:0.82rem; color:var(--text-muted);">✅ Nessun promemoria urgente o scaduto per oggi.</span>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="app.openReminderModal()">+ Aggiungi Promemoria</button>
+        </div>
+      `;
+      return;
+    }
+
+    const catEmoji = { chiamata: '📞', materiale: '🧱', sopralluogo: '🏗️', scadenza: '📌', altro: '📝' };
+    listEl.innerHTML = dueOrToday.slice(0, 5).map(r => {
+      const isOverdue = r.date < todayStr;
+      return `
+        <div class="rem-card ${isOverdue ? 'is-overdue' : ''}" style="padding:10px 12px; gap:6px;">
+          <div class="rem-card-top" style="align-items:center;">
+            <button type="button" class="rem-check-btn" onclick="app.toggleReminderDone('${r.id}')" title="Segna completato" aria-label="Segna completato"></button>
+            <div class="rem-card-main">
+              <div class="rem-card-title" style="font-size:0.88rem;">${catEmoji[r.category] || '📝'} ${escapeHTML(r.title)}</div>
+              <div class="rem-card-meta" style="font-size:0.72rem;">
+                <span style="color:${isOverdue ? '#fb7185' : '#38bdf8'}; font-weight:700;">${isOverdue ? `Scaduto (${fmtDate(r.date)})` : 'Oggi'} ${r.time ? `alle ${escapeHTML(r.time)}` : ''}</span>
+                ${r.contactName ? `<span>👤 ${escapeHTML(r.contactName)}</span>` : ''}
+              </div>
+            </div>
+            <div style="display:flex; gap:5px; flex-shrink:0;">
+              ${r.contactPhone ? `<a href="tel:${escapeHTML(r.contactPhone)}" class="quick-call-link" style="padding:4px 8px; font-size:0.72rem;" title="Chiama">${ICONS.phone}</a>` : ''}
+              <button type="button" class="rem-cal-btn" onclick="app.addToAppleCalendar('${r.id}')" title="Aggiungi sveglia su Apple Calendar">🍏 .ics</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  renderReminders() {
+    const listEl = document.getElementById('reminders-list');
+    if (!listEl) return;
+
+    const todayStr = new Date().toISOString().split('T')[0];
+    const all = store.getReminders ? store.getReminders() : [];
+    const f = this.reminderFilters;
+
+    // Contatori chip
+    const countPending = all.filter(r => !r.done).length;
+    const countOverdue = all.filter(r => !r.done && r.date && r.date < todayStr).length;
+    const countToday = all.filter(r => !r.done && r.date === todayStr).length;
+    const countUpcoming = all.filter(r => !r.done && r.date && r.date > todayStr).length;
+    const countDone = all.filter(r => r.done).length;
+
+    const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    setTxt('rem-count-pending', countPending);
+    setTxt('rem-count-overdue', countOverdue);
+    setTxt('rem-count-today', countToday);
+    setTxt('rem-count-upcoming', countUpcoming);
+    setTxt('rem-count-done', countDone);
+    setTxt('rem-count-all', all.length);
+
+    // Sync UI filtri
+    document.querySelectorAll('[data-rem-status]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.remStatus === f.status);
+    });
+    const setVal = (id, v) => { const el = document.getElementById(id); if (el && el.value !== v) el.value = v; };
+    setVal('rem-filter-category', f.category);
+    setVal('rem-filter-priority', f.priority);
+    setVal('rem-filter-site', f.siteId);
+    const searchEl = document.getElementById('rem-search-input');
+    if (searchEl && document.activeElement !== searchEl && searchEl.value !== f.search) {
+      searchEl.value = f.search || '';
+    }
+
+    // Filtra
+    const q = (f.search || '').toLowerCase();
+    const filtered = all.filter(r => {
+      if (f.selectedDate && r.date !== f.selectedDate) return false;
+      if (!f.selectedDate) {
+        if (f.status === 'pending' && r.done) return false;
+        if (f.status === 'overdue' && (r.done || !r.date || r.date >= todayStr)) return false;
+        if (f.status === 'today' && (r.done || r.date !== todayStr)) return false;
+        if (f.status === 'upcoming' && (r.done || !r.date || r.date <= todayStr)) return false;
+        if (f.status === 'done' && !r.done) return false;
+      }
+      if (f.category !== 'all' && r.category !== f.category) return false;
+      if (f.priority !== 'all' && r.priority !== f.priority) return false;
+      if (f.siteId !== 'all' && r.siteId !== f.siteId) return false;
+      if (q) {
+        const hay = `${r.title} ${r.contactName} ${r.notes}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    // Ordina: prima non completati, poi data/ora crescente
+    filtered.sort((a, b) => {
+      if (a.done !== b.done) return a.done ? 1 : -1;
+      return `${a.date || '9999'} ${a.time || '00:00'}`.localeCompare(`${b.date || '9999'} ${b.time || '00:00'}`);
+    });
+
+    this.renderReminderCalendar();
+
+    if (filtered.length === 0) {
+      listEl.innerHTML = `
+        <div class="empty-state">
+          <svg viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          <h3>${f.selectedDate ? `Nessun promemoria il ${fmtDate(f.selectedDate)}` : 'Nessun promemoria trovato'}</h3>
+          <p>Segna chiamate ai clienti, ritiro materiali o sopralluoghi e aggiungili al calendario del telefono per non dimenticarli.</p>
+          <button type="button" class="btn btn-primary" onclick="app.openReminderModal(null, '${escapeHTML(f.selectedDate || '')}')">
+            + Crea Promemoria
+          </button>
+        </div>
+      `;
+      return;
+    }
+
+    const catMeta = {
+      chiamata: { label: '📞 Chiamata', cls: 'badge-slate' },
+      materiale: { label: '🧱 Materiale', cls: 'badge-amber' },
+      sopralluogo: { label: '🏗️ Sopralluogo', cls: 'badge-green' },
+      scadenza: { label: '📌 Scadenza', cls: 'badge-red' },
+      altro: { label: '📝 Altro', cls: 'badge-slate' }
+    };
+    const prioMeta = {
+      urgente: '<span class="item-badge badge-red" style="font-size:0.66rem;">🚨 URGENTE</span>',
+      alta: '<span class="item-badge badge-amber" style="font-size:0.66rem;">🔥 ALTA</span>',
+      normale: ''
+    };
+    const alarmLabel = (min) => {
+      const n = parseInt(min, 10);
+      if (isNaN(n) || n < 0) return 'Senza sveglia';
+      if (n === 0) return 'All\'ora esatta';
+      if (n < 60) return `${n}m prima`;
+      if (n === 60) return '1h prima';
+      if (n === 120) return '2h prima';
+      return '1gg prima';
+    };
+
+    listEl.innerHTML = filtered.map(r => {
+      const isOverdue = !r.done && r.date && r.date < todayStr;
+      const isToday = !r.done && r.date === todayStr;
+      const cm = catMeta[r.category] || catMeta.altro;
+      const site = r.siteId ? (store.data.sites || []).find(s => s.id === r.siteId) : null;
+      const gcalUrl = this.getGoogleCalendarUrl(r);
+
+      return `
+        <div class="rem-card ${isOverdue ? 'is-overdue' : ''} ${r.done ? 'is-done' : ''}">
+          <div class="rem-card-top">
+            <button type="button" class="rem-check-btn ${r.done ? 'checked' : ''}" onclick="app.toggleReminderDone('${r.id}')" title="${r.done ? 'Riapri' : 'Segna completato'}" aria-label="Segna completato">
+              ${r.done ? ICONS.check : ''}
+            </button>
+
+            <div class="rem-card-main">
+              <div class="rem-card-badges">
+                <span class="item-badge ${cm.cls}" style="font-size:0.68rem;">${cm.label}</span>
+                ${prioMeta[r.priority] || ''}
+                ${isOverdue ? '<span class="item-badge badge-red" style="font-size:0.66rem;">SCADUTO</span>' : ''}
+                ${isToday ? '<span class="item-badge badge-green" style="font-size:0.66rem;">OGGI</span>' : ''}
+              </div>
+
+              <div class="rem-card-title">${escapeHTML(r.title)}</div>
+
+              <div class="rem-card-meta">
+                <span>📅 <strong>${fmtDate(r.date)}</strong>${r.time ? ` alle <strong>${escapeHTML(r.time)}</strong>` : ''}</span>
+                <span>🔔 ${alarmLabel(r.alarmMinutes)}</span>
+                ${site ? `<span>🏗️ ${escapeHTML(site.code)} - ${escapeHTML(site.name)}</span>` : ''}
+                ${r.contactName ? `<span>👤 <strong>${escapeHTML(r.contactName)}</strong></span>` : ''}
+              </div>
+
+              ${r.notes ? `<div class="rem-card-notes">${escapeHTML(r.notes)}</div>` : ''}
+            </div>
+          </div>
+
+          <div class="rem-card-actions">
+            <button type="button" class="rem-cal-btn" onclick="app.addToAppleCalendar('${r.id}')" title="Scarica evento .ics con sveglia per Apple Calendar (iPhone / Mac)">
+              🍏 Apple Calendar
+            </button>
+            <a href="${escapeHTML(gcalUrl)}" target="_blank" rel="noopener noreferrer" class="rem-cal-btn rem-cal-btn-google" title="Aggiungi direttamente a Google Calendar">
+              📅 Google Calendar
+            </a>
+            ${r.contactPhone ? `
+              <a href="tel:${escapeHTML(r.contactPhone)}" class="quick-call-link" title="Chiama ${escapeHTML(r.contactName || '')}">
+                ${ICONS.phone}
+                <span>Chiama</span>
+              </a>
+              <a href="${getWhatsAppUrl(r.contactPhone)}" target="_blank" rel="noopener" class="quick-whatsapp-link" title="Scrivi su WhatsApp">
+                ${ICONS.whatsapp}
+                <span>WhatsApp</span>
+              </a>
+            ` : ''}
+            <div style="margin-left:auto; display:flex; gap:4px;">
+              <button type="button" class="btn-icon" onclick="app.openReminderModal('${r.id}')" title="Modifica promemoria">${ICONS.edit}</button>
+              <button type="button" class="btn-icon" onclick="app.deleteReminder('${r.id}')" title="Elimina promemoria" style="color:var(--text-dim);">${ICONS.delete}</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  renderReminderCalendar() {
+    const grid = document.getElementById('rem-cal-grid');
+    const lbl = document.getElementById('rem-cal-month-label');
+    const dayBar = document.getElementById('rem-selected-day-bar');
+    const dayLbl = document.getElementById('rem-selected-day-label');
+    if (!grid) return;
+
+    const now = new Date();
+    const target = new Date(now.getFullYear(), now.getMonth() + (this.reminderCalMonthOffset || 0), 1);
+    const y = target.getFullYear();
+    const m = target.getMonth(); // 0..11
+    const monthNames = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
+    if (lbl) lbl.textContent = `${monthNames[m]} ${y}`;
+
+    const pad = (n) => String(n).padStart(2, '0');
+    const todayStr = now.toISOString().split('T')[0];
+    const selectedDate = this.reminderFilters.selectedDate || '';
+
+    if (dayBar && dayLbl) {
+      if (selectedDate) {
+        dayBar.style.display = 'flex';
+        dayLbl.textContent = fmtDate(selectedDate);
+      } else {
+        dayBar.style.display = 'none';
+      }
+    }
+
+    // Mappa promemoria per giorno del mese
+    const all = store.getReminders ? store.getReminders() : [];
+    const dayMap = new Map();
+    const ymPrefix = `${y}-${pad(m + 1)}-`;
+    all.forEach(r => {
+      if (r.date && r.date.startsWith(ymPrefix)) {
+        if (!dayMap.has(r.date)) dayMap.set(r.date, []);
+        dayMap.get(r.date).push(r);
+      }
+    });
+
+    // Giorno della settimana del 1° del mese (Lun=0 .. Dom=6)
+    const firstWeekday = (target.getDay() + 6) % 7;
+    const daysInMonth = new Date(y, m + 1, 0).getDate();
+
+    let html = '';
+    for (let i = 0; i < firstWeekday; i++) {
+      html += '<div class="rem-cal-day empty"></div>';
+    }
+
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dateStr = `${y}-${pad(m + 1)}-${pad(d)}`;
+      const items = dayMap.get(dateStr) || [];
+      const isToday = dateStr === todayStr;
+      const isSel = dateStr === selectedDate;
+
+      const dotsHtml = items.slice(0, 3).map(it => {
+        let cls = 'rem-cal-dot';
+        if (it.done) cls += ' done';
+        else if (it.date < todayStr) cls += ' overdue';
+        return `<span class="${cls}"></span>`;
+      }).join('');
+
+      html += `
+        <button type="button"
+          class="rem-cal-day ${isToday ? 'is-today' : ''} ${isSel ? 'selected' : ''}"
+          onclick="app.selectReminderDate('${dateStr}')"
+          title="${items.length > 0 ? `${items.length} promemoria il ${fmtDate(dateStr)}` : fmtDate(dateStr)}">
+          <span>${d}</span>
+          <span class="rem-cal-dots">${dotsHtml}</span>
+        </button>
+      `;
+    }
+
+    grid.innerHTML = html;
   }
 
   // ==========================================================================

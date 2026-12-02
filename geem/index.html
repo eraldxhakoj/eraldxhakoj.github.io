@@ -21,8 +21,8 @@
   <link rel="icon" type="image/png" sizes="32x32" href="assets/logo.png?v=7">
   <link rel="icon" type="image/png" href="assets/logo.png?v=7">
 
-  <meta name="app-version" content="56">
-  <link rel="stylesheet" href="css/styles.css?v=56">
+  <meta name="app-version" content="57">
+  <link rel="stylesheet" href="css/styles.css?v=57">
 </head>
 <body>
 
@@ -178,6 +178,26 @@
 
       <!-- Container Allerte Budget (se rilevate) -->
       <div id="home-budget-alerts-container"></div>
+
+      <!-- Sezione Promemoria di Oggi & In Scadenza -->
+      <div id="home-reminders-section" class="home-reminders-section">
+        <div class="pending-payments-header">
+          <div class="pending-payments-title">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            <span>Promemoria di Oggi & Scaduti</span>
+            <span id="home-reminders-badge" class="item-badge badge-slate" style="font-size:0.7rem;">0</span>
+          </div>
+          <div style="display:flex; align-items:center; gap:6px;">
+            <button type="button" class="btn btn-secondary btn-sm" onclick="app.openReminderModal()" style="min-height:28px; padding:0 9px; font-size:0.74rem;">
+              + Promemoria
+            </button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="app.switchTab('reminders')" style="min-height:28px; padding:0 9px; font-size:0.74rem;">
+              Agenda &rarr;
+            </button>
+          </div>
+        </div>
+        <div id="home-reminders-list" class="home-reminders-list"></div>
+      </div>
 
       <!-- Sezione Scadenzario Incassi & Crediti da Ricevere -->
       <div id="section-pending-payments" class="pending-payments-section">
@@ -1582,6 +1602,139 @@
       <div id="report-live-container" class="report-live-container"></div>
     </section>
 
+    <!-- ======================================================================
+         VIEW 9: PROMEMORIA, AGENDA & SCADENZE (APPLE & GOOGLE CALENDAR)
+         ====================================================================== -->
+    <section id="view-reminders" class="view-section">
+      <div class="section-toolbar">
+        <div class="section-title-toggle" onclick="app.toggleFilterPanel('reminders')" title="Mostra o nascondi filtri promemoria">
+          <div>
+            <h2 style="margin:0; font-size:1.35rem; font-weight:800; letter-spacing:-0.02em; display:flex; align-items:center; gap:8px;">
+              Promemoria & Agenda
+              <span id="toggle-filter-reminders" class="title-filter-toggle" aria-label="Mostra/Nascondi filtri promemoria">
+                <svg viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+              </span>
+            </h2>
+            <div id="reminders-subtitle" style="font-size:0.78rem; color:var(--text-muted); margin-top:2px;">
+              Chiamate, materiali, sopralluoghi e sveglie su Apple & Google Calendar
+            </div>
+          </div>
+        </div>
+        <div class="toolbar-actions">
+          <button type="button" class="btn btn-secondary" onclick="app.exportAllPendingRemindersICS()" title="Scarica file .ics con tutti i promemoria attivi per Apple/Google Calendar">
+            <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            Esporta Agenda .ics
+          </button>
+          <button type="button" class="btn btn-primary" onclick="app.openReminderModal()">
+            <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            Nuovo Promemoria
+          </button>
+        </div>
+      </div>
+
+      <!-- Barra Filtri Promemoria (Collassabile, salvata in localStorage) -->
+      <div id="filter-panel-reminders" class="page-filter-panel hidden" style="margin-bottom:14px;">
+        <div class="sites-filter-box">
+          <div class="search-input-wrap">
+            <svg class="search-icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input type="text" id="rem-search-input" class="form-input search-input" placeholder="Cerca promemoria, cliente, materiale o note..." oninput="app.setReminderSearch(this.value)">
+            <button id="rem-search-clear" class="search-clear-btn" style="display:none;" onclick="app.clearReminderSearch()" title="Cancella ricerca">&times;</button>
+          </div>
+
+          <div class="sites-filter-grid">
+            <div class="sites-filter-col">
+              <label for="rem-filter-category">Categoria</label>
+              <select id="rem-filter-category" class="form-select" style="min-height:36px; padding:4px 8px; font-size:0.8rem;" onchange="app.setReminderFilter('category', this.value)">
+                <option value="all">Tutte le categorie</option>
+                <option value="chiamata">📞 Chiamare / Richiamare</option>
+                <option value="materiale">🧱 Materiale da prendere</option>
+                <option value="sopralluogo">🏗️ Sopralluogo / Appuntamento</option>
+                <option value="scadenza">📌 Scadenza / Pagamento</option>
+                <option value="altro">📝 Altro</option>
+              </select>
+            </div>
+            <div class="sites-filter-col">
+              <label for="rem-filter-priority">Priorità</label>
+              <select id="rem-filter-priority" class="form-select" style="min-height:36px; padding:4px 8px; font-size:0.8rem;" onchange="app.setReminderFilter('priority', this.value)">
+                <option value="all">Tutte le priorità</option>
+                <option value="urgente">🚨 Solo Urgenti</option>
+                <option value="alta">🔥 Alta Priorità</option>
+                <option value="normale">Normale</option>
+              </select>
+            </div>
+            <div class="sites-filter-col">
+              <label for="rem-filter-site">Cantiere</label>
+              <select id="rem-filter-site" class="form-select" style="min-height:36px; padding:4px 8px; font-size:0.8rem;" onchange="app.setReminderFilter('siteId', this.value)">
+                <option value="all">Tutti i cantieri</option>
+              </select>
+            </div>
+            <div class="sites-filter-col" style="justify-content:flex-end;">
+              <button type="button" id="btn-rem-browser-notif" class="btn btn-secondary btn-sm" onclick="app.requestBrowserNotifications()" style="min-height:36px;">
+                🔔 Attiva Avvisi Browser
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Chip Rapidi Stato Scadenza -->
+      <div class="filter-chips-scroll" style="margin-bottom:14px;">
+        <button type="button" class="filter-chip active" data-rem-status="pending" onclick="app.setReminderFilter('status', 'pending')">
+          Da Fare (<span id="rem-count-pending">0</span>)
+        </button>
+        <button type="button" class="filter-chip" data-rem-status="overdue" onclick="app.setReminderFilter('status', 'overdue')">
+          🚨 Scaduti (<span id="rem-count-overdue">0</span>)
+        </button>
+        <button type="button" class="filter-chip" data-rem-status="today" onclick="app.setReminderFilter('status', 'today')">
+          Oggi (<span id="rem-count-today">0</span>)
+        </button>
+        <button type="button" class="filter-chip" data-rem-status="upcoming" onclick="app.setReminderFilter('status', 'upcoming')">
+          Prossimi (<span id="rem-count-upcoming">0</span>)
+        </button>
+        <button type="button" class="filter-chip" data-rem-status="done" onclick="app.setReminderFilter('status', 'done')">
+          ✅ Completati (<span id="rem-count-done">0</span>)
+        </button>
+        <button type="button" class="filter-chip" data-rem-status="all" onclick="app.setReminderFilter('status', 'all')">
+          Tutti (<span id="rem-count-all">0</span>)
+        </button>
+      </div>
+
+      <!-- Layout Doppia Colonna: Calendario Mensile + Lista Promemoria -->
+      <div class="reminders-layout">
+        <!-- Calendario Mensile -->
+        <div class="rem-calendar-card">
+          <div class="rem-cal-header">
+            <button type="button" class="btn-icon" onclick="app.shiftReminderCalMonth(-1)" title="Mese precedente" aria-label="Mese precedente">
+              <svg viewBox="0 0 24 24" width="18" height="18"><polyline points="15 18 9 12 15 6"/></svg>
+            </button>
+            <div style="text-align:center;">
+              <div id="rem-cal-month-label" style="font-size:0.95rem; font-weight:800; color:#fff;">Dicembre 2026</div>
+              <button type="button" class="rem-cal-today-link" onclick="app.resetReminderCalToToday()">Torna a Oggi</button>
+            </div>
+            <button type="button" class="btn-icon" onclick="app.shiftReminderCalMonth(1)" title="Mese successivo" aria-label="Mese successivo">
+              <svg viewBox="0 0 24 24" width="18" height="18"><polyline points="9 18 15 12 9 6"/></svg>
+            </button>
+          </div>
+
+          <div class="rem-cal-weekdays">
+            <span>Lun</span><span>Mar</span><span>Mer</span><span>Gio</span><span>Ven</span><span>Sab</span><span>Dom</span>
+          </div>
+          <div id="rem-cal-grid" class="rem-cal-grid"></div>
+
+          <div id="rem-selected-day-bar" class="rem-selected-day-bar" style="display:none;">
+            <span>Giorno: <strong id="rem-selected-day-label"></strong></span>
+            <div style="display:flex; gap:6px;">
+              <button type="button" class="btn btn-primary btn-sm" onclick="app.openReminderModal(null, app.reminderFilters.selectedDate)" style="min-height:26px; padding:0 8px; font-size:0.72rem;">+ Aggiungi</button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="app.clearReminderSelectedDate()" style="min-height:26px; padding:0 8px; font-size:0.72rem;">Tutti i gg</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Lista Cards Promemoria -->
+        <div id="reminders-list" class="reminders-list"></div>
+      </div>
+    </section>
+
     <!-- App Footer -->
     <footer class="app-footer">
       <span>GEEM Gestionale Cantieri</span>
@@ -2216,6 +2369,105 @@
     </div>
   </div>
 
+  <!-- MODAL: CREA / MODIFICA PROMEMORIA & SVEGLIA CALENDARIO -->
+  <div id="modal-reminder" class="modal-backdrop">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3 id="modal-reminder-title">Nuovo Promemoria</h3>
+        <button type="button" class="btn-icon" onclick="app.closeModal('modal-reminder')">
+          <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <form id="form-reminder" onsubmit="event.preventDefault(); app.saveReminder(event);">
+        <div class="form-group">
+          <label class="form-label" for="rem-title">Cosa devi ricordare? *</label>
+          <input type="text" id="rem-title" class="form-input" placeholder="Es. Richiamare Mario Rossi / Prendere 15 sacchi cemento..." required>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="rem-category">Categoria</label>
+            <select id="rem-category" class="form-select">
+              <option value="chiamata">📞 Chiamare / Richiamare</option>
+              <option value="materiale">🧱 Materiale da prendere</option>
+              <option value="sopralluogo">🏗️ Sopralluogo / Appuntamento</option>
+              <option value="scadenza">📌 Scadenza / Pagamento</option>
+              <option value="altro">📝 Altro</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="rem-priority">Priorità</label>
+            <select id="rem-priority" class="form-select">
+              <option value="normale">Normale</option>
+              <option value="alta">🔥 Alta</option>
+              <option value="urgente">🚨 Urgente</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="rem-date">Data *</label>
+            <input type="date" id="rem-date" class="form-input" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="rem-time">Ora</label>
+            <input type="time" id="rem-time" class="form-input" value="09:00">
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="rem-alarm">Sveglia / Preavviso su Calendario Telefono</label>
+          <select id="rem-alarm" class="form-select">
+            <option value="0">🔔 All'ora esatta (0 min prima)</option>
+            <option value="15" selected>🔔 15 minuti prima</option>
+            <option value="30">🔔 30 minuti prima</option>
+            <option value="60">🔔 1 ora prima</option>
+            <option value="120">🔔 2 ore prima</option>
+            <option value="1440">🔔 1 giorno prima</option>
+            <option value="-1">Nessun avviso sonoro</option>
+          </select>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="rem-site">Collega Cantiere (Opzionale)</label>
+            <select id="rem-site" class="form-select">
+              <option value="">-- Nessun cantiere --</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="rem-contact">Collega Contatto / Cliente</label>
+            <select id="rem-contact" class="form-select" onchange="app.onReminderContactChange(this.value)">
+              <option value="">-- Seleziona contatto o scrivi sotto --</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="rem-contact-name">Nome Contatto (Opzionale)</label>
+            <input type="text" id="rem-contact-name" class="form-input" placeholder="Mario Rossi">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="rem-contact-phone">Telefono (per tasto Chiama rapido)</label>
+            <input type="tel" id="rem-contact-phone" class="form-input" placeholder="+39 333 1234567">
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="rem-notes">Note & Dettagli</label>
+          <textarea id="rem-notes" class="form-textarea" rows="2" placeholder="Quantità materiali, indirizzo ritiro, motivo chiamata..."></textarea>
+        </div>
+
+        <div class="form-actions">
+          <button type="button" class="btn btn-secondary" onclick="app.closeModal('modal-reminder')">Annulla</button>
+          <button type="submit" class="btn btn-primary">Salva Promemoria</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- MODAL: ANTEPRIMA STAMPA / PDF PREVENTIVO (APPLE SHEET) -->
   <div id="modal-quote-preview" class="modal-backdrop">
     <div class="modal-quote-preview-sheet">
@@ -2335,6 +2587,12 @@
           <span>Home</span>
         </button>
 
+        <button type="button" class="sidebar-link" data-sidebar-tab="reminders" onclick="app.switchTab('reminders'); app.closeSidebar();">
+          <svg viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          <span>Promemoria & Agenda</span>
+          <span id="sidebar-reminders-badge" class="item-badge badge-amber" style="margin-left:auto; font-size:0.68rem; display:none;">0</span>
+        </button>
+
         <button type="button" class="sidebar-link" data-sidebar-tab="reports" onclick="app.switchTab('reports'); app.closeSidebar();">
           <svg viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
           <span>Report & Analisi</span>
@@ -2390,6 +2648,6 @@
   <div id="toast-container" class="toast-container"></div>
 
   <!-- Core App Scripts (ES Modules) -->
-  <script type="module" src="js/app.js?v=56"></script>
+  <script type="module" src="js/app.js?v=57"></script>
 </body>
 </html>

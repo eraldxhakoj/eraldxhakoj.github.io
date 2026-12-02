@@ -205,7 +205,8 @@ export class GitHubStorage {
       expenses: 'data/expenses.json',
       people: 'data/people.json',
       places: 'data/places.json',
-      quotes: 'data/quotes.json'
+      quotes: 'data/quotes.json',
+      reminders: 'data/reminders.json'
     };
 
     const results = {};
@@ -232,7 +233,8 @@ export class GitHubStorage {
       expenses: 'data/expenses.json',
       people: 'data/people.json',
       places: 'data/places.json',
-      quotes: 'data/quotes.json'
+      quotes: 'data/quotes.json',
+      reminders: 'data/reminders.json'
     };
 
     const data = {};

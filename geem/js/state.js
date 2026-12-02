@@ -516,6 +516,57 @@ export const INITIAL_QUOTES = [
   }
 ];
 
+export const INITIAL_REMINDERS = [
+  {
+    id: 'rem_1',
+    title: 'Richiamare Ing. Elena Sala per conferma getto e calcoli',
+    category: 'chiamata', // 'chiamata' | 'materiale' | 'sopralluogo' | 'scadenza' | 'altro'
+    priority: 'alta', // 'normale' | 'alta' | 'urgente'
+    date: new Date().toISOString().split('T')[0],
+    time: '15:00',
+    alarmMinutes: 15, // -1 = nessun avviso, 0 = all'ora esatta, 15, 30, 60, 120, 1440
+    siteId: 's_1',
+    contactRef: 'person_p_2',
+    contactName: 'Ing. Elena Sala',
+    contactPhone: '+39 338 1122334',
+    notes: 'Chiedere firma su variante tramezze e tempistiche collaudo',
+    done: false,
+    createdAt: new Date().toISOString()
+  },
+  {
+    id: 'rem_2',
+    title: 'Ritirare 20 sacchi colla C2TE S1 + bandella sigillante',
+    category: 'materiale',
+    priority: 'urgente',
+    date: new Date().toISOString().split('T')[0],
+    time: '07:30',
+    alarmMinutes: 30,
+    siteId: 's_2',
+    contactRef: 'person_p_4',
+    contactName: 'Edil Forniture Brianza S.r.l.',
+    contactPhone: '+39 039 987654',
+    notes: 'Passare in magazzino a Brugherio prima di salire in cantiere',
+    done: false,
+    createdAt: new Date().toISOString()
+  },
+  {
+    id: 'rem_3',
+    title: 'Sopralluogo preventivo nuovo appartamento centro',
+    category: 'sopralluogo',
+    priority: 'normale',
+    date: new Date(Date.now() + 2 * 86400000).toISOString().split('T')[0],
+    time: '10:30',
+    alarmMinutes: 60,
+    siteId: '',
+    contactRef: 'client_c_2',
+    contactName: 'Giuseppe De Luca',
+    contactPhone: '+39 340 5544332',
+    notes: 'Portare metro laser, blocchetto misure e campione gres',
+    done: false,
+    createdAt: new Date().toISOString()
+  }
+];
+
 export function calcQuoteTotals(quote) {
   if (!quote) {
     return {
@@ -586,7 +637,8 @@ class StateStore {
       expenses: JSON.parse(JSON.stringify(INITIAL_EXPENSES)),
       people: JSON.parse(JSON.stringify(INITIAL_PEOPLE)),
       places: JSON.parse(JSON.stringify(INITIAL_PLACES)),
-      quotes: JSON.parse(JSON.stringify(INITIAL_QUOTES))
+      quotes: JSON.parse(JSON.stringify(INITIAL_QUOTES)),
+      reminders: JSON.parse(JSON.stringify(INITIAL_REMINDERS))
     };
 
     this.initFromLocal();
@@ -635,6 +687,9 @@ class StateStore {
     }
     if (!Array.isArray(this.data.quotes)) {
       this.data.quotes = JSON.parse(JSON.stringify(INITIAL_QUOTES));
+    }
+    if (!Array.isArray(this.data.reminders)) {
+      this.data.reminders = JSON.parse(JSON.stringify(INITIAL_REMINDERS));
     }
     if (!this.data.config) {
       this.data.config = JSON.parse(JSON.stringify(INITIAL_CONFIG));
@@ -746,7 +801,8 @@ class StateStore {
       expenses: JSON.parse(JSON.stringify(INITIAL_EXPENSES)),
       people: JSON.parse(JSON.stringify(INITIAL_PEOPLE)),
       places: JSON.parse(JSON.stringify(INITIAL_PLACES)),
-      quotes: JSON.parse(JSON.stringify(INITIAL_QUOTES))
+      quotes: JSON.parse(JSON.stringify(INITIAL_QUOTES)),
+      reminders: JSON.parse(JSON.stringify(INITIAL_REMINDERS))
     };
     if (this.mode === 'demo' && typeof localStorage !== 'undefined') {
       localStorage.setItem('geem_demo_db', JSON.stringify(this.data));
@@ -773,7 +829,8 @@ class StateStore {
           expenses: data.expenses || this.data.expenses,
           people: data.people || this.data.people || [],
           places: data.places || this.data.places || [],
-          quotes: data.quotes || this.data.quotes || []
+          quotes: data.quotes || this.data.quotes || [],
+          reminders: data.reminders || this.data.reminders || []
         };
         await this.githubClient.initDatabase(initialToPush);
         // Rileggi
@@ -782,14 +839,16 @@ class StateStore {
           ...reload.data,
           people: reload.data.people || [],
           places: reload.data.places || [],
-          quotes: reload.data.quotes || []
+          quotes: reload.data.quotes || [],
+          reminders: reload.data.reminders || []
         };
       } else {
         this.data = {
           ...data,
           people: data.people || [],
           places: data.places || [],
-          quotes: data.quotes || []
+          quotes: data.quotes || [],
+          reminders: data.reminders || []
         };
       }
 
@@ -1263,6 +1322,71 @@ class StateStore {
     this.data.quotes = this.data.quotes.filter(q => q.id !== id);
     this.notify('quotes');
     this.syncKeyToGitHub('quotes', `Eliminazione preventivo ${id}`);
+    return true;
+  }
+
+  // ===== GESTIONE PROMEMORIA & AGENDA CANTIERE =====
+  getReminders() {
+    if (!Array.isArray(this.data.reminders)) {
+      this.data.reminders = JSON.parse(JSON.stringify(INITIAL_REMINDERS));
+    }
+    return this.data.reminders;
+  }
+
+  addReminder(rem) {
+    if (!Array.isArray(this.data.reminders)) this.data.reminders = [];
+    const newRem = {
+      id: 'rem_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
+      title: (rem.title || '').trim(),
+      category: rem.category || 'altro',
+      priority: rem.priority || 'normale',
+      date: rem.date || new Date().toISOString().split('T')[0],
+      time: rem.time || '09:00',
+      alarmMinutes: rem.alarmMinutes !== undefined ? parseInt(rem.alarmMinutes, 10) : 15,
+      siteId: rem.siteId || '',
+      contactRef: rem.contactRef || '',
+      contactName: (rem.contactName || '').trim(),
+      contactPhone: (rem.contactPhone || '').trim(),
+      notes: (rem.notes || '').trim(),
+      done: Boolean(rem.done),
+      createdAt: new Date().toISOString()
+    };
+    this.data.reminders.unshift(newRem);
+    this.notify('reminders');
+    this.syncKeyToGitHub('reminders', `Nuovo promemoria: ${newRem.title}`);
+    return newRem;
+  }
+
+  updateReminder(id, updated) {
+    if (!Array.isArray(this.data.reminders)) this.data.reminders = [];
+    const idx = this.data.reminders.findIndex(r => r.id === id);
+    if (idx === -1) return false;
+    this.data.reminders[idx] = {
+      ...this.data.reminders[idx],
+      ...updated,
+      updatedAt: new Date().toISOString()
+    };
+    this.notify('reminders');
+    this.syncKeyToGitHub('reminders', `Aggiornato promemoria: ${this.data.reminders[idx].title}`);
+    return true;
+  }
+
+  toggleReminderDone(id) {
+    if (!Array.isArray(this.data.reminders)) return false;
+    const idx = this.data.reminders.findIndex(r => r.id === id);
+    if (idx === -1) return false;
+    this.data.reminders[idx].done = !this.data.reminders[idx].done;
+    this.data.reminders[idx].updatedAt = new Date().toISOString();
+    this.notify('reminders');
+    this.syncKeyToGitHub('reminders', `${this.data.reminders[idx].done ? 'Completato' : 'Riaperto'} promemoria: ${this.data.reminders[idx].title}`);
+    return this.data.reminders[idx].done;
+  }
+
+  deleteReminder(id) {
+    if (!Array.isArray(this.data.reminders)) return false;
+    this.data.reminders = this.data.reminders.filter(r => r.id !== id);
+    this.notify('reminders');
+    this.syncKeyToGitHub('reminders', `Eliminato promemoria ${id}`);
     return true;
   }
 
